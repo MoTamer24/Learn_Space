@@ -1,17 +1,14 @@
-using System.Text;
-using LearnSpace.Api.Common.Storage;
-using LearnSpace.Api.Modules.Assessments;
 using LearnSpace.Api.Modules.Catalog;
-using LearnSpace.Api.Modules.Content;
 using LearnSpace.Api.Modules.Enrollments;
 using LearnSpace.Api.Modules.Identity;
+using LearnSpace.Api.Modules.Groups;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace LearnSpace.Api.Data.Seed;
 
 /// <summary>Development-only demo data. Runs once: it does nothing if any user already exists.</summary>
-public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, IStorageService storage)
+public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users)
 {
     /// <summary>The same password for every seeded account (documented in the README).</summary>
     public const string DevPassword = "Dev@12345";
@@ -72,84 +69,78 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, IStor
         // ---------- one pre-made enrollment (student3 in the C# course) ----------
         db.Enrollments.Add(new Enrollment { CourseId = csharp.Id, StudentId = student3.Id, EnrolledAt = DateTime.UtcNow });
 
-        // ---------- materials with tiny placeholder files ----------
-        db.Materials.AddRange(
-            new Material
-            {
-                CourseId = csharp.Id, Title = "Welcome video", Type = MaterialType.Video, Position = 1,
-                StorageKey = await SavePlaceholderAsync("welcome.mp4", "placeholder video bytes"),
-                FileName = "welcome.mp4", ContentType = "video/mp4"
-            },
-            new Material
-            {
-                CourseId = csharp.Id, Title = "Course syllabus", Type = MaterialType.Document, Position = 2,
-                StorageKey = await SavePlaceholderAsync("syllabus.pdf", "placeholder pdf bytes"),
-                FileName = "syllabus.pdf", ContentType = "application/pdf"
-            },
-            new Material
-            {
-                CourseId = calculus.Id, Title = "Limits cheat sheet", Type = MaterialType.Document, Position = 1,
-                StorageKey = await SavePlaceholderAsync("limits.pdf", "placeholder pdf bytes"),
-                FileName = "limits.pdf", ContentType = "application/pdf"
-            });
-
-        // ---------- one published quiz: 2 MCQ + 1 written ----------
-        db.Quizzes.Add(new Quiz
-        {
-            CourseId = csharp.Id,
-            Title = "C# Basics Quiz",
-            DurationMinutes = 20,
-            Status = QuizStatus.Published,
-            Questions =
-            [
-                new Question
-                {
-                    Type = QuestionType.Mcq, Text = "Which keyword declares a compile-time constant?", Points = 2, Position = 1,
-                    Options =
-                    [
-                        new QuestionOption { Text = "const", IsCorrect = true },
-                        new QuestionOption { Text = "static" },
-                        new QuestionOption { Text = "readonly" },
-                        new QuestionOption { Text = "final" }
-                    ]
-                },
-                new Question
-                {
-                    Type = QuestionType.Mcq, Text = "What is the default value of an int field?", Points = 2, Position = 2,
-                    Options =
-                    [
-                        new QuestionOption { Text = "0", IsCorrect = true },
-                        new QuestionOption { Text = "null" },
-                        new QuestionOption { Text = "-1" }
-                    ]
-                },
-                new Question
-                {
-                    Type = QuestionType.Written, Text = "In your own words, explain the difference between a class and an object.", Points = 6, Position = 3
-                }
-            ]
-        });
-
-        // ---------- two tasks: one still open, one whose deadline already passed ----------
-        db.CourseTasks.AddRange(
-            new CourseTask
-            {
-                CourseId = csharp.Id,
-                Title = "Build a console calculator",
-                Instructions = "Write a small console calculator in C# and upload your project as a PDF report.",
-                DeadlineAt = DateTime.UtcNow.AddDays(7),
-                MaxScore = 20
-            },
-            new CourseTask
-            {
-                CourseId = csharp.Id,
-                Title = "Hello World exercise (closed)",
-                Instructions = "Print Hello World and explain each line. The deadline has already passed.",
-                DeadlineAt = DateTime.UtcNow.AddDays(-2),
-                MaxScore = 10
-            });
-
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>Seeds the tutoring modules after the original LearnSpace MVP demo data.</summary>
+    public async Task SeedTutoringAsync()
+    {
+        if (await db.Students.AnyAsync()) return;
+
+        var teacher1 = await users.FindByEmailAsync("ahmed.teacher@learnspace.dev") ?? throw new InvalidOperationException("Run the base seed first.");
+        var teacher2 = await users.FindByEmailAsync("sara.teacher@learnspace.dev") ?? throw new InvalidOperationException("Run the base seed first.");
+        var student1 = await users.FindByEmailAsync("student1@learnspace.dev") ?? throw new InvalidOperationException("Run the base seed first.");
+        var student2 = await users.FindByEmailAsync("student2@learnspace.dev") ?? throw new InvalidOperationException("Run the base seed first.");
+        var student3 = await users.FindByEmailAsync("student3@learnspace.dev") ?? throw new InvalidOperationException("Run the base seed first.");
+        var parentUser = await EnsureUserAsync("parent1@learnspace.dev", "Mona Khaled", AppRoles.Parent);
+        var staffUser = await EnsureUserAsync("assistant@learnspace.dev", "Yara Assistant", AppRoles.Staff);
+        _ = await EnsureUserAsync("admin@learnspace.dev", "Demo Admin", AppRoles.Admin);
+
+        var s1 = new Student { UserId = student1.Id, Code = "STU-1001" };
+        var s2 = new Student { UserId = student2.Id, Code = "STU-1002" };
+        var s3 = new Student { UserId = student3.Id, Code = "STU-1003" };
+        db.Students.AddRange(s1, s2, s3);
+        var parent = new Parent { UserId = parentUser.Id };
+        db.Parents.Add(parent);
+        await db.SaveChangesAsync();
+        db.StudentParents.AddRange(
+            new StudentParent { StudentId = s1.Id, ParentId = parent.Id, Relation = "Mother", IsPrimary = true },
+            new StudentParent { StudentId = s2.Id, ParentId = parent.Id, Relation = "Mother", IsPrimary = true });
+        db.Staff.Add(new Staff { UserId = staffUser.Id, TeacherId = teacher1.Id, JobTitle = "Teaching assistant" });
+
+        var math = new Subject { Name = "Mathematics" };
+        var programming = new Subject { Name = "Programming" };
+        var secondary = new Level { Name = "Secondary 2" };
+        var preparatory = new Level { Name = "Preparatory 3" };
+        db.Subjects.AddRange(math, programming); db.Levels.AddRange(secondary, preparatory);
+        await db.SaveChangesAsync();
+        var mathLevel = new SubjectLevel { SubjectId = math.Id, LevelId = secondary.Id };
+        var programmingLevel = new SubjectLevel { SubjectId = programming.Id, LevelId = preparatory.Id };
+        db.SubjectLevels.AddRange(mathLevel, programmingLevel);
+        await db.SaveChangesAsync();
+
+        var monthly = new StudyGroup { TeacherId = teacher1.Id, SubjectLevelId = programmingLevel.Id, Name = "C# Foundations · Monthly", Capacity = 18, Price = 500, PriceType = PriceType.Monthly };
+        var perSession = new StudyGroup { TeacherId = teacher2.Id, SubjectLevelId = mathLevel.Id, Name = "Algebra · Per session", Capacity = 12, Price = 300, PriceType = PriceType.Session };
+        db.StudyGroups.AddRange(monthly, perSession);
+        await db.SaveChangesAsync();
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var firstEnrollment = new GroupEnrollment { StudentId = s1.Id, GroupId = monthly.Id, StartDate = today };
+        var secondEnrollment = new GroupEnrollment { StudentId = s2.Id, GroupId = monthly.Id, StartDate = today };
+        var thirdEnrollment = new GroupEnrollment { StudentId = s3.Id, GroupId = monthly.Id, StartDate = today };
+        var fourthEnrollment = new GroupEnrollment { StudentId = s1.Id, GroupId = perSession.Id, StartDate = today };
+        db.GroupEnrollments.AddRange(firstEnrollment, secondEnrollment, thirdEnrollment, fourthEnrollment);
+        await db.SaveChangesAsync();
+
+        var sessionDate = today.AddDays((7 + (int)DayOfWeek.Wednesday - (int)today.DayOfWeek) % 7);
+        var monthlySession = new ClassSession { GroupId = monthly.Id, Date = sessionDate, StartTime = new TimeOnly(17, 0), DurationMin = 90 };
+        var mathSession = new ClassSession { GroupId = perSession.Id, Date = sessionDate, StartTime = new TimeOnly(19, 0), DurationMin = 75 };
+        db.ClassSessions.AddRange(monthlySession, mathSession);
+        db.GroupSchedules.AddRange(
+            new GroupSchedule { GroupId = monthly.Id, DayOfWeek = DayOfWeek.Wednesday, StartTime = new TimeOnly(17, 0), EndTime = new TimeOnly(18, 30) },
+            new GroupSchedule { GroupId = perSession.Id, DayOfWeek = DayOfWeek.Wednesday, StartTime = new TimeOnly(19, 0), EndTime = new TimeOnly(20, 15) });
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<ApplicationUser> EnsureUserAsync(string email, string displayName, string role)
+    {
+        var existing = await users.FindByEmailAsync(email);
+        if (existing is not null)
+        {
+            if (!await users.IsInRoleAsync(existing, role)) await users.AddToRoleAsync(existing, role);
+            return existing;
+        }
+        return await CreateUserAsync(email, displayName, role);
     }
 
     private async Task<ApplicationUser> CreateUserAsync(string email, string displayName, string role)
@@ -165,11 +156,5 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, IStor
             throw new InvalidOperationException($"Seeding role for {email} failed: " + string.Join(" ", inRole.Errors.Select(e => e.Description)));
 
         return user;
-    }
-
-    private async Task<string> SavePlaceholderAsync(string fileName, string text)
-    {
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(text));
-        return await storage.SaveAsync(stream, fileName);
     }
 }

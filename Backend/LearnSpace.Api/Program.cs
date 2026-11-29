@@ -4,11 +4,10 @@ using LearnSpace.Api.Common.Errors;
 using LearnSpace.Api.Common.Storage;
 using LearnSpace.Api.Data;
 using LearnSpace.Api.Data.Seed;
-using LearnSpace.Api.Modules.Assessments;
 using LearnSpace.Api.Modules.Catalog;
-using LearnSpace.Api.Modules.Content;
 using LearnSpace.Api.Modules.Enrollments;
 using LearnSpace.Api.Modules.Identity;
+using LearnSpace.Api.Modules.Groups;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
@@ -20,7 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 
 // ---------------------------------------------------------------------
-// Request size: big enough for the largest upload (the 200 MB video) plus form overhead.
+// Request size: big enough for the largest upload (the teacher logo) plus form overhead.
 // ---------------------------------------------------------------------
 var largestUploadMb = config.GetSection("Storage:Uploads").GetChildren()
     .Select(c => c.GetValue<int?>("MaxMb") ?? 0)
@@ -123,25 +122,26 @@ builder.Services.AddSingleton<UploadValidator>();
 // Identity
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IUserLookup, UserLookup>();
+builder.Services.AddScoped<IdentityService>();
+builder.Services.AddScoped<IStudentDirectory>(sp => sp.GetRequiredService<IdentityService>());
+builder.Services.AddScoped<IStaffDirectory>(sp => sp.GetRequiredService<IdentityService>());
 
 // Catalog
 builder.Services.AddScoped<CourseService>();
 builder.Services.AddScoped<ICourseService>(sp => sp.GetRequiredService<CourseService>());
 builder.Services.AddScoped<TeacherService>();
 builder.Services.AddScoped<ITeacherService>(sp => sp.GetRequiredService<TeacherService>());
+builder.Services.AddScoped<SubjectService>();
+builder.Services.AddScoped<ICatalogLookup>(sp => sp.GetRequiredService<SubjectService>());
+
+// Groups coordinate with other modules through module contracts.
+builder.Services.AddScoped<GroupService>();
+builder.Services.AddScoped<IGroupDirectory>(sp => sp.GetRequiredService<GroupService>());
 
 // Enrollment
 builder.Services.AddScoped<EnrollmentService>();
 builder.Services.AddScoped<IEnrollmentService>(sp => sp.GetRequiredService<EnrollmentService>());
 builder.Services.AddScoped<CourseResultsService>();
-
-// Content
-builder.Services.AddScoped<MaterialService>();
-
-// Assessments
-builder.Services.AddScoped<QuizService>();
-builder.Services.AddScoped<CourseTaskService>();
-builder.Services.AddScoped<IAssessmentSummaryService, AssessmentSummaryService>();
 
 builder.Services.AddScoped<DbSeeder>();
 
@@ -171,6 +171,7 @@ if (app.Environment.IsDevelopment())
     }
 
     await services.GetRequiredService<DbSeeder>().SeedAsync();
+    await services.GetRequiredService<DbSeeder>().SeedTutoringAsync();
 }
 
 // ---------------------------------------------------------------------

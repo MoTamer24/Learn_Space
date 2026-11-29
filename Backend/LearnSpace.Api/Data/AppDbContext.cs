@@ -1,8 +1,7 @@
-using LearnSpace.Api.Modules.Assessments;
 using LearnSpace.Api.Modules.Catalog;
-using LearnSpace.Api.Modules.Content;
 using LearnSpace.Api.Modules.Enrollments;
 using LearnSpace.Api.Modules.Identity;
+using LearnSpace.Api.Modules.Groups;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -16,21 +15,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     // Catalog
     public DbSet<TeacherProfile> TeacherProfiles => Set<TeacherProfile>();
     public DbSet<Course> Courses => Set<Course>();
+    public DbSet<Subject> Subjects => Set<Subject>();
+    public DbSet<Level> Levels => Set<Level>();
+    public DbSet<SubjectLevel> SubjectLevels => Set<SubjectLevel>();
+
+    // Identity profiles
+    public DbSet<Student> Students => Set<Student>();
+    public DbSet<Parent> Parents => Set<Parent>();
+    public DbSet<StudentParent> StudentParents => Set<StudentParent>();
+    public DbSet<Staff> Staff => Set<Staff>();
+
+    // Groups
+    public DbSet<StudyGroup> StudyGroups => Set<StudyGroup>();
+    public DbSet<GroupSchedule> GroupSchedules => Set<GroupSchedule>();
+    public DbSet<GroupEnrollment> GroupEnrollments => Set<GroupEnrollment>();
+    public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
 
     // Enrollment
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
-
-    // Content
-    public DbSet<Material> Materials => Set<Material>();
-
-    // Assessments
-    public DbSet<Quiz> Quizzes => Set<Quiz>();
-    public DbSet<Question> Questions => Set<Question>();
-    public DbSet<QuestionOption> QuestionOptions => Set<QuestionOption>();
-    public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
-    public DbSet<AttemptAnswer> AttemptAnswers => Set<AttemptAnswer>();
-    public DbSet<CourseTask> CourseTasks => Set<CourseTask>();
-    public DbSet<TaskSubmission> TaskSubmissions => Set<TaskSubmission>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -38,11 +40,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
         // Enums are stored as strings.
         configurationBuilder.Properties<CourseStatus>().HaveConversion<string>();
-        configurationBuilder.Properties<MaterialType>().HaveConversion<string>();
-        configurationBuilder.Properties<QuizStatus>().HaveConversion<string>();
-        configurationBuilder.Properties<QuestionType>().HaveConversion<string>();
-        configurationBuilder.Properties<AttemptStatus>().HaveConversion<string>();
-        configurationBuilder.Properties<SubmissionStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<GroupStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<PriceType>().HaveConversion<string>();
+        configurationBuilder.Properties<EnrollmentStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<ClassSessionStatus>().HaveConversion<string>();
     }
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -55,6 +56,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.Property(u => u.DisplayName).HasMaxLength(100);
             e.HasIndex(u => u.NormalizedEmail).IsUnique();   // spec: Email is unique (also enforced by Identity options)
+            e.HasIndex(u => u.PhoneNumber).IsUnique().HasFilter("\"PhoneNumber\" IS NOT NULL");
         });
 
         b.Entity<TeacherProfile>(e =>
@@ -76,78 +78,40 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(c => c.TeacherId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        b.Entity<Subject>().HasIndex(x => x.Name).IsUnique();
+        b.Entity<Level>().HasIndex(x => x.Name).IsUnique();
+        b.Entity<SubjectLevel>(e => { e.HasIndex(x => new { x.SubjectId, x.LevelId }).IsUnique(); e.HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict); e.HasOne<Level>().WithMany().HasForeignKey(x => x.LevelId).OnDelete(DeleteBehavior.Restrict); });
+
+        b.Entity<Student>(e => { e.HasIndex(x => x.UserId).IsUnique(); e.HasIndex(x => x.Code).IsUnique(); e.HasQueryFilter(x => !x.IsDeleted); e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<Parent>(e => { e.HasIndex(x => x.UserId).IsUnique(); e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<StudentParent>(e => { e.HasKey(x => new { x.StudentId, x.ParentId }); e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict); e.HasOne<Parent>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<Staff>(e => { e.HasIndex(x => x.UserId).IsUnique(); e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict); e.HasOne<TeacherProfile>().WithMany().HasForeignKey(x => x.TeacherId).OnDelete(DeleteBehavior.Restrict); });
+
+        b.Entity<StudyGroup>(e => { e.Property(x => x.Price).HasPrecision(10, 2); e.HasOne<TeacherProfile>().WithMany().HasForeignKey(x => x.TeacherId).OnDelete(DeleteBehavior.Restrict); e.HasOne<SubjectLevel>().WithMany().HasForeignKey(x => x.SubjectLevelId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<GroupSchedule>(e => e.HasOne<StudyGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict));
+        b.Entity<GroupEnrollment>(e => { e.HasIndex(x => new { x.StudentId, x.GroupId }).IsUnique().HasFilter("\"Status\" = 'Active'"); e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict); e.HasOne<StudyGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<ClassSession>(e => e.HasOne<StudyGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict));
+
         b.Entity<Enrollment>(e =>
         {
             e.HasIndex(x => new { x.CourseId, x.StudentId }).IsUnique();
             e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         });
+    }
 
-        b.Entity<Material>(e =>
-        {
-            e.Property(m => m.Title).HasMaxLength(200);
-            e.Property(m => m.StorageKey).HasMaxLength(100);
-            e.Property(m => m.FileName).HasMaxLength(255);
-            e.Property(m => m.ContentType).HasMaxLength(150);
-            e.HasIndex(m => m.CourseId);
-            e.HasOne<Course>().WithMany().HasForeignKey(m => m.CourseId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        b.Entity<Quiz>(e =>
-        {
-            e.Property(q => q.Title).HasMaxLength(200);
-            e.HasOne<Course>().WithMany().HasForeignKey(q => q.CourseId).OnDelete(DeleteBehavior.Restrict);
-            e.HasMany(q => q.Questions).WithOne().HasForeignKey(q => q.QuizId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        b.Entity<Question>(e =>
-        {
-            e.Property(q => q.Text).HasMaxLength(2000);
-            e.HasMany(q => q.Options).WithOne().HasForeignKey(o => o.QuestionId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        b.Entity<QuestionOption>(e =>
-        {
-            e.Property(o => o.Text).HasMaxLength(500);
-        });
-
-        b.Entity<QuizAttempt>(e =>
-        {
-            e.Property(a => a.Score).HasPrecision(10, 2);
-            e.HasIndex(a => new { a.QuizId, a.StudentId }).IsUnique();
-            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(a => a.StudentId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<Quiz>().WithMany().HasForeignKey(a => a.QuizId).OnDelete(DeleteBehavior.Restrict);
-            e.HasMany(a => a.Answers).WithOne().HasForeignKey(x => x.AttemptId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        b.Entity<AttemptAnswer>(e =>
-        {
-            e.Property(a => a.TextAnswer).HasMaxLength(10000);
-            e.Property(a => a.TeacherNote).HasMaxLength(2000);
-            e.Property(a => a.AwardedPoints).HasPrecision(10, 2);
-            e.HasIndex(a => new { a.AttemptId, a.QuestionId }).IsUnique();
-            e.HasOne<Question>().WithMany().HasForeignKey(a => a.QuestionId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<QuestionOption>().WithMany().HasForeignKey(a => a.SelectedOptionId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        b.Entity<CourseTask>(e =>
-        {
-            e.Property(t => t.Title).HasMaxLength(200);
-            e.Property(t => t.Instructions).HasMaxLength(5000);
-            e.Property(t => t.MaxScore).HasPrecision(10, 2);
-            e.HasOne<Course>().WithMany().HasForeignKey(t => t.CourseId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        b.Entity<TaskSubmission>(e =>
-        {
-            e.Property(s => s.StorageKey).HasMaxLength(100);
-            e.Property(s => s.FileName).HasMaxLength(255);
-            e.Property(s => s.ContentType).HasMaxLength(150);
-            e.Property(s => s.Score).HasPrecision(10, 2);
-            e.Property(s => s.TeacherNote).HasMaxLength(2000);
-            e.HasIndex(s => new { s.TaskId, s.StudentId }).IsUnique();
-            e.HasOne<CourseTask>().WithMany().HasForeignKey(s => s.TaskId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(s => s.StudentId).OnDelete(DeleteBehavior.Restrict);
-        });
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampUpdatedAt(); return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StampUpdatedAt(); return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+    private void StampUpdatedAt()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var entry in ChangeTracker.Entries().Where(x => x.State == EntityState.Modified && x.Metadata.FindProperty("UpdatedAt") is not null))
+            entry.Property("UpdatedAt").CurrentValue = now;
     }
 }
