@@ -5,7 +5,10 @@ namespace LearnSpace.Api.Common.Storage;
 
 public static class UploadKinds
 {
-    public const string Logo = "Logo";
+    public const string Image = "Image";
+    public const string Video = "Video";
+    public const string Document = "Document";
+    public const string Submission = "Submission";
 }
 
 /// <summary>Checks file extension and size against config section Storage:Uploads:{kind}.</summary>

@@ -1,0 +1,51 @@
+namespace LearnSpace.Api.Modules.Content;
+
+public enum LectureStatus { Draft, Published }
+public enum LectureVideoStatus { None, Ready, Failed }
+public enum LectureResourceType { File, Link }
+
+public class Lecture
+{
+    public Guid Id { get; set; }
+    public Guid CourseId { get; set; }
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int SortOrder { get; set; }
+    public DateTime? ScheduledAt { get; set; }
+    public LectureStatus Status { get; set; } = LectureStatus.Draft;
+    public string? VideoKey { get; set; }
+    public string? VideoFileName { get; set; }
+    public string? VideoContentType { get; set; }
+    public long? VideoSizeBytes { get; set; }
+    public LectureVideoStatus VideoStatus { get; set; } = LectureVideoStatus.None;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class LectureResource
+{
+    public Guid Id { get; set; }
+    public Guid LectureId { get; set; }
+    public string Title { get; set; } = "";
+    public LectureResourceType Type { get; set; }
+    public string? Url { get; set; }
+    public string? StorageKey { get; set; }
+    public string? FileName { get; set; }
+    public string? ContentType { get; set; }
+    public long? SizeBytes { get; set; }
+    public int SortOrder { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class LectureProgress
+{
+    public Guid Id { get; set; }
+    public Guid LectureId { get; set; }
+    public Guid StudentUserId { get; set; }
+    public bool IsCompleted { get; set; }
+    public int WatchSeconds { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

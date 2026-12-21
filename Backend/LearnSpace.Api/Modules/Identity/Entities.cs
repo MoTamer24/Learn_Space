@@ -37,16 +37,3 @@ public class Staff
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
-
-/// <summary>Identity-module contract used by other modules; callers never query Identity tables directly.</summary>
-public interface IStudentDirectory
-{
-    Task<bool> StudentExistsAsync(Guid studentId, CancellationToken cancellationToken = default);
-    Task<Guid?> GetStudentIdForUserAsync(Guid userId, CancellationToken cancellationToken = default);
-    Task<List<Guid>> GetStudentIdsForParentUserAsync(Guid userId, CancellationToken cancellationToken = default);
-}
-
-public interface IStaffDirectory
-{
-    Task<Guid?> GetTeacherIdForStaffUserAsync(Guid staffUserId, CancellationToken cancellationToken = default);
-}

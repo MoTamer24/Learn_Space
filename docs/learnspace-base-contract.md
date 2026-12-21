@@ -1,0 +1,66 @@
+# LearnSpace base contract
+
+Base URL: `http://localhost:5080/api`. JSON uses camelCase. Errors are ProblemDetails (`title`, `detail`, `status`). Auth is `Authorization: Bearer <accessToken>`.
+
+## Auth and catalog
+- `POST /auth/register` `{email,password,displayName,role:"Student"|"Teacher",phone?}` -> user DTO.
+- `POST /auth/login` `{email,password}` -> `{accessToken,expiresAt,user:{id,email,displayName,role,studentCode?,teacherProfileComplete}}`.
+- `GET /auth/me` -> same user DTO.
+- `GET /catalog/subjects`, `GET /catalog/levels` -> `[{id,name}]`.
+- `GET /teachers?search=&subjectId=` -> teacher summaries with subjects/levels/courseCount.
+- `GET /teachers/{id}` -> teacher detail + published courses.
+- `PUT /teachers/me/profile` `{displayName,bio,accentColor,teachingType,subjectIds,levelIds}`.
+- `POST /teachers/me/logo` multipart `file`; `POST /teachers/me/banner` multipart `file`.
+- `GET /teachers/{id}/logo`, `GET /teachers/{id}/banner` -> image.
+
+## Courses, groups, enrollment
+Course DTO includes teacher, subject, level, status, coverUrl, dates, groups (with schedules/capacity/enrolledCount), counts, `isEnrolled`, `enrolledGroupId`, `progressPercent`.
+- `GET /courses?search=&subjectId=&levelId=&teacherId=` published courses.
+- `GET /courses/{id}` published or owner draft.
+- `GET /teachers/me/courses` teacher courses incl drafts.
+- `POST /courses` teacher `{title,description,subjectId,levelId,startDate,endDate,groupName,groupCapacity,schedules:[{dayOfWeek,startTime,endTime}]}` creates draft + default group.
+- `PUT /courses/{id}` same course fields without group fields.
+- `POST /courses/{id}/publish`, `POST /courses/{id}/unpublish`.
+- `POST /courses/{id}/cover` multipart `file`; `GET /courses/{id}/cover`.
+- `GET /courses/{id}/groups`; `POST /courses/{id}/groups` teacher `{name,capacity,isDefault,schedules}`; `PUT /courses/{courseId}/groups/{groupId}` same.
+- `POST /courses/{id}/enroll` student `{groupId?}` -> enrollment (201 new, 200 existing).
+- `GET /enrollments/me` -> enrollments with course/group/progress.
+- `GET /courses/{id}/students` owner -> students with email/group/enrolledAt/progress.
+
+## Topics, lectures, resources
+- `GET /courses/{id}/topics` owner/enrolled; `POST` teacher `{name,description}`; `PUT /courses/{courseId}/topics/{topicId}`; `DELETE` same.
+- `GET /courses/{id}/lectures` owner all, enrolled published only. Lecture DTO includes resources, video metadata/status, progress, attached quizzes.
+- `POST /courses/{id}/lectures` teacher `{title,description,sortOrder,scheduledAt,status}`.
+- `PUT /courses/{courseId}/lectures/{lectureId}` same; `DELETE` same.
+- `POST /courses/{courseId}/lectures/{lectureId}/video` multipart `file` (basic private upload).
+- `GET /courses/{courseId}/lectures/{lectureId}/video` owner/enrolled, binary; frontend fetches with auth and uses object URL.
+- `POST /courses/{courseId}/lectures/{lectureId}/resources/link` `{title,url,sortOrder}`.
+- `POST /courses/{courseId}/lectures/{lectureId}/resources/file` multipart `title,file,sortOrder`.
+- `GET /courses/{courseId}/lectures/{lectureId}/resources/{resourceId}/download` owner/enrolled binary.
+- `DELETE /courses/{courseId}/lectures/{lectureId}/resources/{resourceId}` teacher.
+- `PUT /courses/{courseId}/lectures/{lectureId}/progress` student `{isCompleted,watchSeconds}`.
+
+## Manual quizzes
+Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, durationMinutes, totalPoints, questionCount, attempt summary for student. Teacher detail includes questions/options/correct answers. Student attempt questions never include correct flags.
+- `GET /courses/{id}/quizzes` owner all, enrolled published.
+- `POST /courses/{id}/quizzes` teacher full builder payload `{lectureId,topicId,title,instructions,dueAt,durationMinutes,status,questions:[{topicId,type:"MultipleChoice"|"Written",prompt,points,explanation,options:[{text,isCorrect}]}]}`.
+- `GET /quizzes/{id}` owner detail or enrolled published summary.
+- `PUT /quizzes/{id}` teacher full builder payload (only before attempts exist).
+- `DELETE /quizzes/{id}` teacher (only before attempts exist).
+- `POST /quizzes/{id}/attempts` student -> attempt with deadline/questions; existing attempt returned.
+- `GET /attempts/{id}` student own or course owner.
+- `POST /attempts/{id}/submit` student `{answers:[{questionId,selectedOptionId,textAnswer}]}`.
+- `GET /quizzes/{id}/attempts` owner.
+- `POST /attempts/{id}/grade` owner `{feedback,answers:[{answerId,awardedPoints,teacherNote}]}` for written answers.
+
+## Assignments and learning views
+- `GET /courses/{id}/assignments` owner all, enrolled published; includes my submission summary.
+- `POST /courses/{id}/assignments` teacher `{title,instructions,dueAt,maxPoints,status}`.
+- `PUT /assignments/{id}`, `DELETE /assignments/{id}` teacher.
+- `POST /assignments/{id}/submission` student multipart `file` (+ optional `note`).
+- `GET /assignments/{id}/submissions` owner; `GET /submissions/{id}` owner/student own.
+- `GET /submissions/{id}/download` owner/student own binary.
+- `POST /submissions/{id}/grade` owner `{score,feedback}`.
+- `GET /learning/todo` student -> quiz/assignment items across enrolled courses.
+- `GET /learning/grades` student -> overall + per-course graded/pending items.
+- `GET /dashboard/student`, `GET /dashboard/teacher` -> stats, courses, upcoming work/grading, weekly schedule.

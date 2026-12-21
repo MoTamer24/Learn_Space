@@ -5,27 +5,21 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LearnSpace.Api.Modules.Enrollments;
 
-[ApiController]
-[Route("api")]
-public class EnrollmentController(EnrollmentService enrollments, CourseResultsService results) : ControllerBase
+[ApiController, Route("api")]
+public class EnrollmentController(EnrollmentService enrollments) : ControllerBase
 {
-    /// <summary>201 for a new enrollment, 200 if the student was already enrolled.</summary>
-    [HttpPost("courses/{courseId:guid}/enroll")]
-    [Authorize(Roles = AppRoles.Student)]
-    public async Task<ActionResult<EnrollmentDto>> Enroll(Guid courseId)
+    [HttpPost("courses/{courseId:guid}/enroll"), Authorize(Roles = AppRoles.Student)]
+    public async Task<ActionResult<EnrollmentDto>> Enroll(Guid courseId, EnrollRequest request, CancellationToken ct)
     {
-        var (enrollment, created) = await enrollments.EnrollAsync(User.GetUserId(), courseId);
+        var (enrollment, created) = await enrollments.EnrollAsync(User.GetUserId(), courseId, request, ct);
         return created ? StatusCode(201, enrollment) : Ok(enrollment);
     }
 
-    [HttpGet("enrollments/me")]
-    [Authorize(Roles = AppRoles.Student)]
-    public async Task<ActionResult<List<MyEnrollmentDto>>> Mine()
-        => await enrollments.GetMineAsync(User.GetUserId());
+    [HttpGet("enrollments/me"), Authorize(Roles = AppRoles.Student)]
+    public Task<List<MyEnrollmentDto>> Mine(CancellationToken ct)
+        => enrollments.GetMineAsync(User.GetUserId(), ct);
 
-    /// <summary>The teacher's list of enrolled students.</summary>
-    [HttpGet("courses/{courseId:guid}/students")]
-    [Authorize(Roles = AppRoles.Teacher)]
-    public async Task<ActionResult<List<StudentResultRowDto>>> Students(Guid courseId)
-        => await results.GetAsync(User.GetUserId(), courseId);
+    [HttpGet("courses/{courseId:guid}/students"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<List<CourseStudentDto>> Students(Guid courseId, CancellationToken ct)
+        => enrollments.GetCourseStudentsAsync(User.GetUserId(), courseId, ct);
 }

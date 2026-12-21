@@ -1,25 +1,55 @@
 namespace LearnSpace.Api.Modules.Catalog;
 
 public enum CourseStatus { Draft, Published }
+public enum TeachingType { SchoolTeacher, UniversityProfessor, Tutor, Other }
 
 public class TeacherProfile
 {
-    public Guid UserId { get; set; }          // PK and FK to ApplicationUser
+    public Guid UserId { get; set; }
     public string Bio { get; set; } = "";
+    public TeachingType? TeachingType { get; set; }
     public string? LogoKey { get; set; }
+    public string? BannerKey { get; set; }
     public string AccentColor { get; set; } = "#0F766E";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class TeacherSubject
+{
+    public Guid TeacherId { get; set; }
+    public Guid SubjectId { get; set; }
+}
+
+public class TeacherLevel
+{
+    public Guid TeacherId { get; set; }
+    public Guid LevelId { get; set; }
 }
 
 public class Course
 {
     public Guid Id { get; set; }
     public Guid TeacherId { get; set; }
+    public Guid SubjectId { get; set; }
+    public Guid? LevelId { get; set; }
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
-    public string Subject { get; set; } = "";
     public CourseStatus Status { get; set; } = CourseStatus.Draft;
+    public string? CoverKey { get; set; }
+    public DateOnly? StartDate { get; set; }
+    public DateOnly? EndDate { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class CourseTopic
+{
+    public Guid Id { get; set; }
+    public Guid CourseId { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int SortOrder { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

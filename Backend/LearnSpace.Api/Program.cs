@@ -8,6 +8,8 @@ using LearnSpace.Api.Modules.Catalog;
 using LearnSpace.Api.Modules.Enrollments;
 using LearnSpace.Api.Modules.Identity;
 using LearnSpace.Api.Modules.Groups;
+using LearnSpace.Api.Modules.Content;
+using LearnSpace.Api.Modules.Assessments;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
@@ -106,9 +108,10 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-var allowedOrigin = config["Cors:AllowedOrigin"] ?? "http://localhost:3000";
+var allowedOrigins = config.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? [config["Cors:AllowedOrigin"] ?? "http://localhost:5173"];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
-    .WithOrigins(allowedOrigin)
+    .WithOrigins(allowedOrigins)
     .AllowAnyHeader()
     .AllowAnyMethod()
     .WithExposedHeaders("Content-Range", "Accept-Ranges", "Content-Length")));
@@ -126,22 +129,20 @@ builder.Services.AddScoped<IdentityService>();
 builder.Services.AddScoped<IStudentDirectory>(sp => sp.GetRequiredService<IdentityService>());
 builder.Services.AddScoped<IStaffDirectory>(sp => sp.GetRequiredService<IdentityService>());
 
-// Catalog
+// Catalog and course cohorts
 builder.Services.AddScoped<CourseService>();
-builder.Services.AddScoped<ICourseService>(sp => sp.GetRequiredService<CourseService>());
 builder.Services.AddScoped<TeacherService>();
-builder.Services.AddScoped<ITeacherService>(sp => sp.GetRequiredService<TeacherService>());
 builder.Services.AddScoped<SubjectService>();
-builder.Services.AddScoped<ICatalogLookup>(sp => sp.GetRequiredService<SubjectService>());
-
-// Groups coordinate with other modules through module contracts.
 builder.Services.AddScoped<GroupService>();
-builder.Services.AddScoped<IGroupDirectory>(sp => sp.GetRequiredService<GroupService>());
 
-// Enrollment
+// Enrollment is the single access-control point for course content.
 builder.Services.AddScoped<EnrollmentService>();
-builder.Services.AddScoped<IEnrollmentService>(sp => sp.GetRequiredService<EnrollmentService>());
-builder.Services.AddScoped<CourseResultsService>();
+
+// Course content and manual assessments
+builder.Services.AddScoped<ContentService>();
+builder.Services.AddScoped<QuizService>();
+builder.Services.AddScoped<AssignmentService>();
+builder.Services.AddScoped<LearningService>();
 
 builder.Services.AddScoped<DbSeeder>();
 
@@ -171,7 +172,6 @@ if (app.Environment.IsDevelopment())
     }
 
     await services.GetRequiredService<DbSeeder>().SeedAsync();
-    await services.GetRequiredService<DbSeeder>().SeedTutoringAsync();
 }
 
 // ---------------------------------------------------------------------

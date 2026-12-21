@@ -1,70 +1,83 @@
-import React, { useState } from 'react';
-import { StoreProvider, useStore } from './store';
-import { useRoute, Link, isOn, Soon } from './router';
-import { Icon } from './icons';
-import { Logo } from './ui';
-import { getLang, setLang } from './i18n';
-import { Home } from './home';
-import { Groups, Students } from './screens1';
-import { Attendance, Payments } from './screens2';
-import { Exams, Materials, Notifications } from './screens3';
+import type { ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import type { Role } from './api';
+import { AuthProvider, homePathFor, useAuth } from './auth';
+import { AppLayout, Loading } from './components';
+import { LoginPage, ProfilePage, RegisterPage, TeacherProfileForm } from './pages/Auth';
+import {
+  AssignmentPage,
+  CourseDetailPage,
+  ExplorePage,
+  GradesPage,
+  LecturePage,
+  MyCoursesPage,
+  QuizPage,
+  StudentDashboard,
+  TeacherSpacePage,
+  TeachersPage,
+  TodoPage,
+} from './pages/Student';
+import { CourseFormPage, GradingPage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherDashboard } from './pages/Teacher';
 
-type IconName = Parameters<typeof Icon>[0]['n'];
-const ALL: { to: string; l: string; sub: string; i: IconName }[] = [
-    { to: '/', l: 'الرئيسية', sub: 'ملخص يومك', i: 'home' },
-    { to: '/groups', l: 'المجموعات والجدول', sub: 'مواعيد وسعة', i: 'grid' },
-    { to: '/students', l: 'الطلاب', sub: 'ملفات وكودات QR', i: 'users' },
-    { to: '/attendance', l: 'الحضور', sub: 'مسح QR وحظر الدين', i: 'qr' },
-    { to: '/payments', l: 'المدفوعات', sub: 'دفع جزئي وخصم وإعفاء', i: 'wallet' },
-    { to: '/exams', l: 'الامتحانات', sub: 'بنك أسئلة وتصحيح', i: 'exam' },
-    { to: '/materials', l: 'المواد', sub: 'ملفات وفيديو', i: 'folder' },
-    { to: '/notifications', l: 'الإشعارات', sub: 'غياب ودفع وحصص', i: 'bell' },
-];
-const BAR = ['/', '/groups', '/attendance', '/students'];
-const NavLink = ({ p, children, className = '' }: { p: string; children: React.ReactNode; className?: string }) => isOn(p) ? <Link to={p} className={className}>{children}</Link> : <span className={`${className} is-off`} aria-disabled="true">{children}<Soon /></span>;
-const SCREEN: Record<string, React.ReactElement> = { '/': <Home />, '/groups': <Groups />, '/students': <Students />, '/attendance': <Attendance />, '/payments': <Payments />, '/exams': <Exams />, '/materials': <Materials />, '/notifications': <Notifications /> };
+function RequireAuth({ role, children }: { role?: Role; children: ReactNode }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <Loading label="Checking your session…" />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (role && user.role !== role) return <Navigate to={homePathFor(user)} replace />;
+  return <>{children}</>;
+}
 
-function useTheme() {
-    const [t, setT] = useState<string>(() => document.documentElement.dataset.theme || 'dark');
-    const toggle = () => { const n = t === 'dark' ? 'light' : 'dark'; setT(n); document.documentElement.dataset.theme = n; try { localStorage.setItem('ls-theme', n); } catch (e) { /* ignore */ } };
-    return { t, toggle };
+function RootRedirect() {
+  const { user, loading } = useAuth();
+  if (loading) return <Loading label="Loading LearnSpace…" />;
+  return <Navigate to={homePathFor(user)} replace />;
 }
-function useLang() {
-    const [l, setL] = useState(getLang());
-    React.useEffect(() => { const f = () => setL(getLang()); window.addEventListener('ls-lang', f); return () => window.removeEventListener('ls-lang', f); }, []);
-    return { l, toggle: () => setLang(l === 'ar' ? 'en' : 'ar') };
+
+const student = (element: ReactNode) => <RequireAuth role="Student">{element}</RequireAuth>;
+const teacher = (element: ReactNode) => <RequireAuth role="Teacher">{element}</RequireAuth>;
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<RootRedirect />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route
+            element={
+              <RequireAuth>
+                <AppLayout />
+              </RequireAuth>
+            }
+          >
+            <Route path="/student" element={student(<StudentDashboard />)} />
+            <Route path="/explore" element={student(<ExplorePage />)} />
+            <Route path="/teachers" element={student(<TeachersPage />)} />
+            <Route path="/teachers/:id" element={student(<TeacherSpacePage />)} />
+            <Route path="/my-courses" element={student(<MyCoursesPage />)} />
+            <Route path="/todo" element={student(<TodoPage />)} />
+            <Route path="/grades" element={student(<GradesPage />)} />
+            <Route path="/courses/:id" element={<CourseDetailPage />} />
+            <Route path="/courses/:courseId/lectures/:lectureId" element={<LecturePage />} />
+            <Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentPage />} />
+            <Route path="/quizzes/:id" element={<QuizPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/teacher" element={teacher(<TeacherDashboard />)} />
+            <Route path="/teacher/setup" element={teacher(<TeacherProfileForm setup />)} />
+            <Route path="/teacher/courses/new" element={teacher(<CourseFormPage />)} />
+            <Route path="/teacher/courses/:id/edit" element={teacher(<CourseFormPage />)} />
+            <Route path="/teacher/courses/:id/manage" element={teacher(<ManageCoursePage />)} />
+            <Route path="/teacher/courses/:id/students" element={teacher(<StudentsPage />)} />
+            <Route path="/teacher/courses/:courseId/quizzes/new" element={teacher(<QuizBuilderPage />)} />
+            <Route path="/teacher/quizzes/:id/edit" element={teacher(<QuizBuilderPage />)} />
+            <Route path="/teacher/students" element={teacher(<StudentsPage />)} />
+            <Route path="/teacher/grading" element={teacher(<GradingPage />)} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
 }
-function Shell() {
-    const th = useTheme();
-    const lg = useLang();
-    const route = useRoute();
-    const s = useStore();
-    const [more, setMore] = useState(false);
-    const cur = ALL.find((x) => x.to === route) ?? ALL[0];
-    const pending = s.notifs.filter((n) => n.status === 'Pending').length;
-    return <div className="ls-app">
-        <div className="ls-bg" aria-hidden="true"><i /><i /><i /></div>
-        <div className="ls-content">
-            <header className="ls-top">
-                <Link className={`ls-brand ls-brand-m${route !== '/' ? ' ls-brand-in' : ''}`} to="/" aria-label="الرئيسية"><Logo /><div><b>Learn Space</b><small>منصة المدرسين</small></div></Link>
-                {route !== '/' && <Link className="ls-back" to="/" aria-label="لوحة التحكم" title="لوحة التحكم"><Icon n="grid" size={18} /><span>لوحة التحكم</span></Link>}
-                {route !== '/' && <div className="ls-title"><h1>{cur.l}</h1></div>}
-                <i className="ls-spacer" />
-                <button type="button" className="ls-theme ls-theme-m ls-lang" data-notr onClick={lg.toggle} aria-label="Switch language / تبديل اللغة" title="Switch language / تبديل اللغة"><b>{lg.l === 'ar' ? 'EN' : 'ع'}</b></button>
-                <button type="button" className="ls-theme ls-theme-m" onClick={th.toggle} aria-label="تبديل الثيم" title="تبديل الثيم"><Icon n={th.t === 'dark' ? 'sun' : 'moon'} size={20} /></button>
-                <span className="ls-bell is-off" aria-disabled="true" title="قريبًا" aria-label="الإشعارات - قريبًا"><Icon n="bell" size={22} /></span>
-            </header>
-            <main className="ls-main" key={route}>{SCREEN[route] ?? <Home />}</main>
-            <p className="ls-foot">كل البيانات تجريبية في الكود. مفيش قاعدة بيانات، والتغييرات بتضيع لما الصفحة تتحدث.</p>
-        </div>
-        <nav className="ls-tabbar" aria-label="التنقل">
-            {BAR.slice(0, 2).map((p) => { const t = ALL.find((x) => x.to === p)!; return <NavLink key={p} p={p} className={route === p ? 'is-on' : ''}><Icon n={t.i} /><span>{p === '/groups' ? 'المجموعات' : t.l}</span></NavLink>; })}
-            <NavLink p="/attendance" className="ls-fab"><Icon n="qr" size={26} /><span>الحضور</span></NavLink>
-            {BAR.slice(3).map((p) => { const t = ALL.find((x) => x.to === p)!; return <NavLink key={p} p={p} className={route === p ? 'is-on' : ''}><Icon n={t.i} /><span>{p === '/groups' ? 'المجموعات' : t.l}</span></NavLink>; })}
-            <button type="button" className={more || ''} onClick={() => setMore(!more)}><Icon n="more" /><span>المزيد</span></button>
-        </nav>
-        {more && <div className="ls-sheet" onClick={() => setMore(false)}><div onClick={(e) => e.stopPropagation()}>{['/payments', '/exams', '/materials', '/notifications'].map((p) => { const t = ALL.find((x) => x.to === p)!; return <span key={p} className="is-off" aria-disabled="true"><Icon n={t.i} size={24} /><b>{t.l}</b><small>{t.sub}</small><Soon /></span>; })}</div></div>}
-        {s.toast && <div className="ls-toast" role="status">{s.toast}</div>}
-    </div>;
-}
-export function App() { return <StoreProvider><Shell /></StoreProvider>; }
