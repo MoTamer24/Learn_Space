@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, downloadFile, fetchObjectUrl, get, post, put, query, resolveUrl, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
-import { CourseCard, Empty, ErrorBox, Field, Loading, Notice, ProgressBar, SearchFilters, StatusTag } from '../components';
+import { CourseCard, Empty, ErrorBox, Field, Loading, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag } from '../components';
 import { useAction, useAsync } from '../hooks';
 import {
   asArray,
@@ -12,8 +12,12 @@ import {
   formatDate,
   formatDateTime,
   initials,
+  dueLabel,
   pick,
+  plural,
   scheduleLabel,
+  statusLabel,
+  teachingTypeLabel,
 } from '../utils';
 
 function useCatalog() {
@@ -42,28 +46,32 @@ function StatCards({ stats }: { stats: Dto | undefined }) {
   );
 }
 
-function TodoList({ items }: { items: Dto[] }) {
-  if (!items.length) return <p className="muted">Nothing due right now. 🎉</p>;
+function TodoList({ items, compact = false }: { items: Dto[]; compact?: boolean }) {
+  if (!items.length) return <p className="muted">Nothing due right now. You are all caught up.</p>;
   return (
     <ul className="upcoming-list">
       {items.map((item, i) => {
-        const type = String(pick(item, 'type', 'kind') ?? '').toLowerCase();
-        const courseId = pick(item, 'courseId') ?? item.course?.id;
-        const targetId = pick(item, 'quizId', 'assignmentId', 'id');
-        const href = type.includes('quiz')
-          ? `/quizzes/${targetId}`
-          : courseId
-            ? `/courses/${courseId}/assignments/${targetId}`
-            : '#';
+        const type = String(item.type ?? '').toLowerCase();
+        const isQuiz = type.includes('quiz');
+        const href = isQuiz ? `/quizzes/${item.id}` : `/courses/${item.courseId}/assignments/${item.id}`;
+        const due = dueLabel(item.dueAt);
+        const status = item.status ?? (isQuiz ? 'NotStarted' : 'NotSubmitted');
         return (
-          <li key={item.id ?? i}>
-            <Link to={href}>
-              <span>
-                <strong>{item.title ?? 'Untitled'}</strong>
+          <li key={`${item.type}-${item.id ?? i}`}>
+            <Link to={href} className="todo-item">
+              <span className={`todo-type ${isQuiz ? 'todo-type-quiz' : 'todo-type-assignment'}`} aria-hidden="true">
+                {isQuiz ? '?' : '✓'}
+              </span>
+              <span className="todo-main">
+                <span className="todo-title-row">
+                  <strong>{item.title ?? 'Untitled'}</strong>
+                  <StatusTag status={status} />
+                </span>
                 <small>
-                  {pick(item, 'courseTitle') ?? item.course?.title ?? ''}
-                  {item.dueAt ? ` · Due ${formatDateTime(item.dueAt)}` : ''}
+                  {isQuiz ? 'Quiz' : 'Assignment'} · {item.courseTitle ?? 'Course'}
+                  {!compact && typeof item.maxPoints === 'number' ? ` · ${item.maxPoints} points` : ''}
                 </small>
+                <small className={`due-label due-${due.urgency}`}>{due.text}</small>
               </span>
               <span className="task-arrow" aria-hidden="true">→</span>
             </Link>
@@ -80,25 +88,31 @@ export function StudentDashboard() {
   if (dashboard.loading) return <Loading label="Loading your dashboard…" />;
   if (dashboard.error) return <ErrorBox message={dashboard.error} onRetry={dashboard.reload} />;
   const data = dashboard.data ?? {};
-  const courses = asArray(pick(data, 'courses', 'enrolledCourses', 'myCourses'));
-  const upcoming = asArray(pick(data, 'upcoming', 'upcomingWork', 'todo', 'upcomingTasks'));
-  const schedule = asArray(pick(data, 'weeklySchedule', 'schedule'));
+  const courses = asArray(data.courses);
+  const upcoming = asArray(data.upcoming);
+  const schedule = asArray(data.weeklySchedule);
 
   return (
     <>
-      <section className="welcome-banner">
-        <div className="welcome-copy">
-          <span className="tag">Your learning dashboard</span>
-          <h1>Hello, welcome back{user ? `, ${user.displayName.split(' ')[0]}` : ''}!</h1>
-          <p>Keep learning, stay curious, and continue where you left off.</p>
-        </div>
-        <Link className="btn" to="/explore">
-          Find a course
-        </Link>
-        <span className="welcome-illustration" aria-hidden="true">🎓</span>
-      </section>
+      <PageHeader
+        eyebrow="Student dashboard"
+        title={`Welcome back${user ? `, ${user.displayName.split(' ')[0]}` : ''}`}
+        description={upcoming.length ? `You have ${plural(upcoming.length, 'item')} to do. Start with the next one below.` : 'Continue your courses or explore something new.'}
+        actions={<Link className="btn" to="/explore">Find a course</Link>}
+      />
 
-      <StatCards stats={data.stats ?? { enrolledCourses: data.enrolledCourseCount, completedLectures: data.completedLectureCount, upcomingWork: data.upcomingWorkCount }} />
+      <StatCards stats={{ enrolledCourses: data.enrolledCourseCount, completedLectures: data.completedLectureCount, upcomingWork: data.upcomingWorkCount }} />
+
+      <section className="panel-card next-up" aria-labelledby="next-up-heading">
+        <div className="section-heading">
+          <div>
+            <h2 id="next-up-heading">Next up</h2>
+            <p className="muted">Actionable quizzes and assignments, soonest first.</p>
+          </div>
+          <Link to="/todo" className="view-all">View all →</Link>
+        </div>
+        <TodoList items={upcoming.slice(0, 3)} compact />
+      </section>
 
       <div className="dashboard-layout">
         <section aria-labelledby="my-courses-heading">
@@ -125,18 +139,18 @@ export function StudentDashboard() {
         </section>
         <aside className="panel-card">
           <div className="section-heading">
-            <h2>Upcoming work</h2>
+            <h2>More upcoming</h2>
             <Link to="/todo" className="view-all">
               View all →
             </Link>
           </div>
-          <TodoList items={upcoming} />
+          <TodoList items={upcoming.slice(3, 6)} compact />
           {schedule.length > 0 && (
             <>
               <h3 className="section-gap">This week</h3>
               <ul className="plain-list">
                 {schedule.map((entry, i) => (
-                  <li key={entry.id ?? i}>
+                  <li key={`${entry.courseId}-${entry.groupId}-${entry.dayOfWeek}-${entry.startTime}-${i}`}>
                     <strong>{entry.courseTitle ?? entry.title ?? 'Session'}</strong>
                     <span className="muted"> · {scheduleLabel([entry])}</span>
                   </li>
@@ -169,10 +183,9 @@ export function ExplorePage() {
 
   return (
     <>
-      <h1>Find your next course</h1>
-      <p className="muted">Pick a course that is running now, or browse by teacher.</p>
-      <div className="tabs">
-        <span className="active">Ongoing courses</span>
+      <PageHeader eyebrow="Explore" title="Find your next course" description="Browse published courses, or switch to teachers to find a space you like." />
+      <div className="tabs" aria-label="Explore">
+        <span className="active" aria-current="page">Ongoing courses</span>
         <Link to="/teachers">Teachers</Link>
       </div>
       <SearchFilters
@@ -204,7 +217,7 @@ export function ExplorePage() {
 
 function TeacherAvatar({ teacher, size = 'avatar' }: { teacher: Dto; size?: string }) {
   const [failed, setFailed] = useState(false);
-  const src = resolveUrl(pick(teacher, 'logoUrl', 'avatarUrl')) || (teacher.id ? `${API_BASE}/teachers/${teacher.id}/logo` : undefined);
+  const src = resolveUrl(teacher.logoUrl) || (teacher.id ? `${API_BASE}/teachers/${teacher.id}/logo` : undefined);
   if (!src || failed) {
     return (
       <span className={`${size} avatar-placeholder`} aria-hidden="true">
@@ -229,11 +242,10 @@ export function TeachersPage() {
 
   return (
     <>
-      <h1>Find your next course</h1>
-      <p className="muted">Pick a course that is running now, or browse by teacher.</p>
-      <div className="tabs">
+      <PageHeader eyebrow="Explore" title="Teachers" description="Browse teacher spaces and their published courses." />
+      <div className="tabs" aria-label="Explore">
         <Link to="/explore">Ongoing courses</Link>
-        <span className="active">Teachers</span>
+        <span className="active" aria-current="page">Teachers</span>
       </div>
       <SearchFilters search={search} onSearch={setSearch} subjects={catalog.data?.subjects} subjectId={subjectId} onSubject={setSubjectId} />
       {teachers.loading ? (
@@ -248,7 +260,7 @@ export function TeachersPage() {
               <div className="teacher-info">
                 <h3>{teacher.displayName ?? teacher.name}</h3>
                 <p className="muted">
-                  {asArray(teacher.subjects).map((s) => s.name).join(', ') || teacher.teachingType || 'Teacher'}
+                  {asArray(teacher.subjects).map((s) => s.name).join(', ') || teachingTypeLabel(teacher.teachingType)}
                   {typeof teacher.courseCount === 'number' ? ` · ${teacher.courseCount} course${teacher.courseCount === 1 ? '' : 's'}` : ''}
                 </p>
               </div>
@@ -273,7 +285,7 @@ export function TeacherSpacePage() {
   if (teacher.error) return <ErrorBox message={teacher.error} onRetry={teacher.reload} />;
   const detail = teacher.data ?? {};
   const data = detail.teacher ?? detail;
-  const courses = asArray(pick(detail, 'courses', 'publishedCourses'));
+  const courses = asArray(detail.courses);
   const bannerSrc = resolveUrl(data.bannerUrl) || `${API_BASE}/teachers/${id}/banner`;
 
   return (
@@ -284,7 +296,7 @@ export function TeacherSpacePage() {
         <div>
           <h1>{data.displayName ?? data.name}</h1>
           <p className="muted">
-            {[data.teachingType, asArray(data.subjects).map((s) => s.name).join(', '), asArray(data.levels).map((l) => l.name).join(', ')]
+            {[teachingTypeLabel(data.teachingType), asArray(data.subjects).map((s) => s.name).join(', '), asArray(data.levels).map((l) => l.name).join(', ')]
               .filter(Boolean)
               .join(' · ')}
           </p>
@@ -313,8 +325,7 @@ export function MyCoursesPage() {
 
   return (
     <>
-      <h1>My courses</h1>
-      <p className="muted">Pick up where you left off in your enrolled courses.</p>
+      <PageHeader eyebrow="Learning" title="My courses" description="Pick up where you left off in your enrolled courses." actions={<Link className="btn btn-outline" to="/explore">Explore more</Link>} />
       {list.length ? (
         <div className="grid">
           {list.map((enrollment) => {
@@ -322,7 +333,8 @@ export function MyCoursesPage() {
             const merged = {
               ...course,
               isEnrolled: true,
-              progressPercent: pick(enrollment, 'progressPercent') ?? course.progressPercent,
+              progressPercent: course.progressPercent,
+              groups: enrollment.group ? [enrollment.group, ...asArray(course.groups).filter((g) => g.id !== enrollment.group.id)] : course.groups,
             };
             return (
               <CourseCard
@@ -393,18 +405,20 @@ export function CourseDetailPage() {
 
   return (
     <>
+      <PageHeader
+        backTo={user?.role === 'Teacher' ? '/teacher' : course.isEnrolled ? '/my-courses' : '/explore'}
+        backLabel={user?.role === 'Teacher' ? 'Teacher dashboard' : course.isEnrolled ? 'My courses' : 'Explore courses'}
+        eyebrow={`${courseSubjectName(course)}${courseLevelName(course) ? ` · ${courseLevelName(course)}` : ''}`}
+        title={course.title}
+        description={course.description || undefined}
+      />
       <p className="tag-row">
-        <span className="tag">{courseSubjectName(course)}</span>
-        {courseLevelName(course) && <span className="tag tag-gray">{courseLevelName(course)}</span>}
         <StatusTag status={course.status} />
         {course.isEnrolled && <span className="tag tag-blue">Enrolled</span>}
+        <span className="muted">by {course.teacherId ? <Link to={`/teachers/${course.teacherId}`}>{courseTeacherName(course)}</Link> : courseTeacherName(course)}</span>
+        {typeof course.lectureCount === 'number' && <span className="muted">{plural(course.lectureCount, 'lecture')}</span>}
+        {typeof course.enrollmentCount === 'number' && <span className="muted">{plural(course.enrollmentCount, 'student')}</span>}
       </p>
-      <h1>{course.title}</h1>
-      <p className="muted">
-        by{' '}
-        {course.teacherId ? <Link to={`/teachers/${course.teacherId}`}>{courseTeacherName(course)}</Link> : courseTeacherName(course)}
-      </p>
-      {course.description && <p className="course-description">{course.description}</p>}
       {(course.startDate || course.endDate) && (
         <p className="muted">
           {formatDate(course.startDate)} – {formatDate(course.endDate)}
@@ -468,10 +482,10 @@ export function CourseDetailPage() {
                     </span>
                     {lecture.description && <span className="muted">{lecture.description}</span>}
                     <span className="lecture-availability">
-                      <span>{lecture.hasVideo || lecture.videoStatus ? '✓ Video' : '— Video'}</span>
+                      <span>{lecture.videoStatus === 'Ready' ? '✓ Video' : '— Video'}</span>
                       <span>{asArray(lecture.resources).length ? `✓ ${asArray(lecture.resources).length} resources` : '— Resources'}</span>
                       <span>{asArray(lecture.quizzes).length ? '✓ Quiz' : '— Quiz'}</span>
-                      {lecture.progress?.isCompleted || lecture.isCompleted ? <span className="tag">Completed</span> : null}
+                      {lecture.isCompleted ? <span className="tag tag-success">Completed</span> : null}
                     </span>
                     <span className="lecture-open">Open lecture →</span>
                   </Link>
@@ -493,7 +507,7 @@ export function CourseDetailPage() {
                     <p className="muted">
                       {assignment.dueAt ? `Due ${formatDateTime(assignment.dueAt)} · ` : ''}
                       {assignment.maxPoints} points
-                      {assignment.mySubmission ? ` · ${assignment.mySubmission.status ?? 'Submitted'}` : ''}
+                      {assignment.mySubmission ? ` · ${statusLabel(assignment.mySubmission.status)}` : ''}
                     </p>
                     <Link className="resource-link" to={`/courses/${id}/assignments/${assignment.id}`}>
                       Open assignment
@@ -517,10 +531,10 @@ export function CourseDetailPage() {
                     <p className="muted">
                       {quiz.questionCount ?? asArray(quiz.questions).length} questions · {quiz.totalPoints} points
                       {quiz.dueAt ? ` · Due ${formatDateTime(quiz.dueAt)}` : ''}
-                      {quiz.attempt ? ` · ${quiz.attempt.status ?? 'Attempted'}` : ''}
+                      {quiz.myAttempt ? ` · ${statusLabel(quiz.myAttempt.status)}` : ''}
                     </p>
                     <Link className="resource-link" to={`/quizzes/${quiz.id}`}>
-                      {quiz.attempt ? 'View quiz' : 'Take quiz'}
+                      {quiz.myAttempt ? 'View quiz' : 'Take quiz'}
                     </Link>
                   </article>
                 ))}
@@ -563,10 +577,10 @@ export function LecturePage() {
   }, [courseId, lectureId]);
 
   const lecture = detail.data?.lecture;
-  const hasVideo = Boolean(lecture && (lecture.hasVideo || lecture.videoFileName || lecture.videoStatus === 'Ready' || lecture.videoUrl));
+  const hasVideo = Boolean(lecture && lecture.videoStatus === 'Ready');
 
   useEffect(() => {
-    setCompleted(Boolean(lecture?.progress?.isCompleted ?? lecture?.isCompleted));
+    setCompleted(Boolean(lecture?.isCompleted));
   }, [lecture?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -612,27 +626,25 @@ export function LecturePage() {
     if (user?.role !== 'Student') return;
     void put(`/courses/${courseId}/lectures/${lectureId}/progress`, {
       isCompleted,
-      watchSeconds: watchSeconds !== undefined ? Math.floor(watchSeconds) : lecture.progress?.watchSeconds ?? 0,
+      watchSeconds: watchSeconds !== undefined ? Math.floor(watchSeconds) : lecture.watchSeconds ?? 0,
     }).catch(() => undefined);
   };
 
   return (
     <>
-      <Link className="back-link" to={`/courses/${courseId}`}>
-        ← Back to course
-      </Link>
+      <PageHeader
+        backTo={`/courses/${courseId}`}
+        backLabel="Back to course"
+        eyebrow={`${course.title} · ${courseSubjectName(course)}`}
+        title={lecture.title}
+        description={lecture.description || undefined}
+      />
       <p className="tag-row">
-        <span className="tag">{courseSubjectName(course)}</span>
-        <Link className="tag tag-gray" to={`/courses/${courseId}`}>
-          {course.title}
-        </Link>
+        <StatusTag status={lecture.status} />
+        <StatusTag status={lecture.videoStatus} />
+        {completed && <span className="tag tag-success">Completed</span>}
+        <span className="muted">{lecture.scheduledAt ? formatDateTime(lecture.scheduledAt) : ''} · {courseTeacherName(course)}</span>
       </p>
-      <h1>{lecture.title}</h1>
-      <p className="muted">
-        {course.title}
-        {lecture.scheduledAt ? ` · ${formatDateTime(lecture.scheduledAt)}` : ''} · {courseTeacherName(course)}
-      </p>
-      {lecture.description && <p className="course-description">{lecture.description}</p>}
       <Notice error={action.error} notice={action.notice} />
 
       <div className="lecture-layout">
@@ -669,7 +681,7 @@ export function LecturePage() {
                   const next = !completed;
                   await put(`/courses/${courseId}/lectures/${lectureId}/progress`, {
                     isCompleted: next,
-                    watchSeconds: lecture.progress?.watchSeconds ?? 0,
+                    watchSeconds: lecture.watchSeconds ?? 0,
                   });
                   setCompleted(next);
                 }, completed ? 'Marked as not completed.' : 'Lecture marked as completed.')
@@ -767,44 +779,61 @@ export function LecturePage() {
 
 function AttemptResult({ attempt, quiz }: { attempt: Dto; quiz?: Dto }) {
   const answers = asArray(attempt.answers);
-  const score = pick(attempt, 'score', 'totalScore', 'awardedPoints');
-  const max = pick(attempt, 'maxScore', 'totalPoints') ?? quiz?.totalPoints;
+  const score = attempt.score;
+  const max = attempt.totalPoints ?? quiz?.totalPoints;
+  const pending = String(attempt.status ?? '') === 'PendingGrading';
   return (
     <section className="card card-body" aria-labelledby="result-heading">
-      <h2 id="result-heading">Your result</h2>
-      <p className="tag-row">
+      <div className="section-heading">
+        <h2 id="result-heading">Your result</h2>
         <StatusTag status={attempt.status} />
-        {attempt.submittedAt && <span className="muted">Submitted {formatDateTime(attempt.submittedAt)}</span>}
-      </p>
-      {score !== undefined && (
+      </div>
+      {attempt.submittedAt && <p className="muted">Submitted {formatDateTime(attempt.submittedAt)}</p>}
+      {score !== undefined && score !== null ? (
         <p className="score-line">
           Score: <strong>{score}</strong>
           {max !== undefined ? ` / ${max}` : ''}
         </p>
+      ) : (
+        <p className="muted">Your final score will appear after grading.</p>
       )}
       {attempt.feedback && (
-        <p>
+        <p className="submission-answer">
           <strong>Teacher feedback:</strong> {attempt.feedback}
         </p>
       )}
-      {String(attempt.status ?? '').toLowerCase().includes('pending') && (
-        <p className="muted">Written answers are waiting for your teacher to grade them.</p>
-      )}
+      {pending && <p className="alert alert-info">Written answers are waiting for your teacher to grade them.</p>}
       {answers.length > 0 && (
         <div className="stack section-gap">
-          {answers.map((answer, i) => (
-            <article key={answer.id ?? answer.questionId ?? i} className="question-card">
-              <h3>{answer.prompt ?? answer.question?.prompt ?? `Question ${i + 1}`}</h3>
-              {answer.textAnswer && <p className="submission-answer">{answer.textAnswer}</p>}
-              {pick(answer, 'selectedOptionText') && <p>Your answer: {answer.selectedOptionText}</p>}
-              {answer.awardedPoints !== undefined && answer.awardedPoints !== null && (
+          {answers.map((answer, i) => {
+            const selected = answer.selectedOptionText ?? asArray(answer.options).find((o) => o.id === answer.selectedOptionId)?.text;
+            const correct = answer.correctOptionText ?? asArray(answer.options).find((o) => o.isCorrect)?.text;
+            return (
+              <article key={answer.id ?? i} className="question-card">
+                <p className="tag-row">
+                  <span className="tag tag-gray">Question {i + 1}</span>
+                  {answer.topicName && <span className="tag">{answer.topicName}</span>}
+                  {answer.isCorrect === true && <span className="tag tag-success">Correct</span>}
+                  {answer.isCorrect === false && <span className="tag tag-danger">Incorrect</span>}
+                </p>
+                <h3>{answer.prompt ?? `Question ${i + 1}`}</h3>
+                {answer.textAnswer && (
+                  <p>
+                    <strong>Your answer:</strong>
+                    <span className="submission-answer block">{answer.textAnswer}</span>
+                  </p>
+                )}
+                {selected && <p><strong>Your answer:</strong> {selected}</p>}
+                {!selected && !answer.textAnswer && <p className="muted">No answer submitted.</p>}
+                {correct && correct !== selected && <p><strong>Correct answer:</strong> {correct}</p>}
+                {answer.explanation && <p className="muted">{answer.explanation}</p>}
                 <p className="muted">
-                  {answer.awardedPoints} / {answer.points ?? answer.maxPoints ?? ''} points
+                  {answer.awardedPoints ?? '—'} / {answer.points ?? ''} points
                   {answer.teacherNote ? ` · ${answer.teacherNote}` : ''}
                 </p>
-              )}
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </section>
@@ -818,23 +847,28 @@ export function QuizPage() {
   const [attempt, setAttempt] = useState<Dto | null>(null);
   const [answers, setAnswers] = useState<Record<string, { selectedOptionId?: string; textAnswer?: string }>>({});
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [confirmingSubmit, setConfirmingSubmit] = useState(false);
 
-  const quizState = useAsync(async () => {
-    const quiz = await get<Dto>(`/quizzes/${id}`);
-    return quiz;
-  }, [id]);
+  const quizState = useAsync(async () => get<Dto>(`/quizzes/${id}`), [id]);
   const quiz = quizState.data;
+  const existingAttemptId = quiz?.myAttempt?.id;
 
-  const existingAttemptId = quiz?.attempt?.id ?? quiz?.myAttempt?.id;
   useEffect(() => {
     if (!existingAttemptId || attempt) return;
     get<Dto>(`/attempts/${existingAttemptId}`)
-      .then(setAttempt)
+      .then((loaded) => {
+        setAttempt(loaded);
+        const restored: Record<string, { selectedOptionId?: string; textAnswer?: string }> = {};
+        for (const answer of asArray(loaded.answers)) {
+          if (answer.id) restored[answer.id] = { selectedOptionId: answer.selectedOptionId ?? undefined, textAnswer: answer.textAnswer ?? undefined };
+        }
+        setAnswers(restored);
+      })
       .catch(() => undefined);
   }, [existingAttemptId, attempt]);
 
   const deadline = attempt?.deadlineAt ? new Date(attempt.deadlineAt).getTime() : null;
-  const isSubmitted = Boolean(attempt && (attempt.submittedAt || !['inprogress', 'in progress', 'started'].includes(String(attempt.status ?? '').toLowerCase())));
+  const isSubmitted = Boolean(attempt && attempt.status !== 'InProgress');
 
   useEffect(() => {
     if (!deadline || isSubmitted) return;
@@ -850,71 +884,83 @@ export function QuizPage() {
   if (user?.role === 'Teacher') {
     return (
       <>
-        <h1>{quiz.title}</h1>
-        <p className="muted">
-          {quiz.questionCount ?? asArray(quiz.questions).length} questions · {quiz.totalPoints} points · {quiz.durationMinutes} minutes
-        </p>
+        <PageHeader
+          backTo={quiz.courseId ? `/teacher/courses/${quiz.courseId}/manage` : '/teacher'}
+          backLabel="Back to course"
+          eyebrow={quiz.courseTitle ?? 'Quiz'}
+          title={quiz.title}
+          description={`${plural(quiz.questionCount ?? asArray(quiz.questions).length, 'question')} · ${quiz.totalPoints} points · ${quiz.durationMinutes} minutes`}
+        />
         <p className="card-actions">
-          <Link className="btn" to={`/teacher/quizzes/${quiz.id}/edit`}>
-            Edit quiz
-          </Link>
-          <Link className="btn btn-outline" to={`/teacher/grading?quizId=${quiz.id}`}>
-            Grade attempts
-          </Link>
-          {quiz.courseId && (
-            <Link className="btn btn-outline" to={`/teacher/courses/${quiz.courseId}/manage`}>
-              Back to course
-            </Link>
-          )}
+          <Link className="btn" to={`/teacher/quizzes/${quiz.id}/edit`}>Edit quiz</Link>
+          <Link className="btn btn-outline" to={`/teacher/grading?quizId=${quiz.id}`}>Grade attempts</Link>
         </p>
       </>
     );
   }
 
+  const questions = asArray(attempt?.answers);
+  const answeredCount = questions.filter((q) => {
+    const value = answers[q.id];
+    return Boolean(value?.selectedOptionId || value?.textAnswer?.trim());
+  }).length;
+  const unansweredCount = Math.max(0, questions.length - answeredCount);
+
   const start = () =>
     void action.run(async () => {
       const started = await post<Dto>(`/quizzes/${id}/attempts`, {});
       setAttempt(started);
+      setAnswers({});
+      setConfirmingSubmit(false);
     });
 
   const submit = () => {
     if (!attempt) return;
     void action.run(async () => {
-      const questions = asArray(attempt.questions);
-      const payload = questions.map((q) => ({
-        questionId: q.id ?? q.questionId,
-        selectedOptionId: answers[q.id ?? q.questionId]?.selectedOptionId ?? null,
-        textAnswer: answers[q.id ?? q.questionId]?.textAnswer ?? null,
+      const payload = questions.map((answer) => ({
+        questionId: answer.questionId,
+        selectedOptionId: answers[answer.id]?.selectedOptionId ?? null,
+        textAnswer: answers[answer.id]?.textAnswer?.trim() ? answers[answer.id]?.textAnswer : null,
       }));
       const result = await post<Dto>(`/attempts/${attempt.id}/submit`, { answers: payload });
-      setAttempt(result?.id ? result : { ...attempt, ...result, status: result?.status ?? 'Submitted', submittedAt: result?.submittedAt ?? new Date().toISOString() });
+      setAttempt(result);
+      setConfirmingSubmit(false);
+      quizState.reload();
     }, 'Quiz submitted.');
   };
 
-  const questions = asArray(attempt?.questions);
-
   return (
     <section className="page-narrow">
-      <p className="tag-row">
-        <span className="tag">Quiz</span>
-        {quiz.dueAt && <span className="muted">Due {formatDateTime(quiz.dueAt)}</span>}
+      <PageHeader
+        backTo={quiz.courseId ? `/courses/${quiz.courseId}` : '/todo'}
+        backLabel={quiz.courseId ? 'Back to course' : 'Back to To do'}
+        eyebrow={quiz.courseTitle ? `${quiz.courseTitle} · Quiz` : 'Quiz'}
+        title={quiz.title}
+        description={quiz.instructions || undefined}
+      />
+      <div className="quiz-meta card card-body">
+        <span>{plural(quiz.questionCount ?? questions.length, 'question')}</span>
+        <span>{quiz.totalPoints} points</span>
+        <span>{quiz.durationMinutes} minutes</span>
+        <span>One attempt only</span>
+        {quiz.dueAt && <span className={`due-label due-${dueLabel(quiz.dueAt).urgency}`}>{dueLabel(quiz.dueAt).text}</span>}
+        {attempt && <StatusTag status={attempt.status} />}
         {secondsLeft !== null && !isSubmitted && (
-          <span className="timer" role="timer">
+          <span className={`timer${secondsLeft < 300 ? ' timer-urgent' : ''}`} role="timer">
             Time left {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}
           </span>
         )}
-      </p>
-      <h1>{quiz.title}</h1>
-      {quiz.instructions && <p>{quiz.instructions}</p>}
-      <p className="muted">
-        {quiz.questionCount ?? questions.length} questions · {quiz.totalPoints} points · {quiz.durationMinutes} minutes · One attempt only.
-      </p>
+      </div>
       <Notice error={action.error} notice={action.notice} />
 
       {!attempt && (
-        <button type="button" className="btn" disabled={action.busy} onClick={start}>
-          {action.busy ? 'Starting…' : 'Start quiz'}
-        </button>
+        <section className="card card-body">
+          <h2>Ready to start?</h2>
+          <p className="muted">The timer starts when you begin. You can review every question before submitting.</p>
+          <button type="button" className="btn" disabled={action.busy} onClick={start}>
+            {action.busy ? 'Starting…' : existingAttemptId ? 'Resume quiz' : 'Start quiz'}
+          </button>
+        </section>
       )}
 
       {attempt && isSubmitted && <AttemptResult attempt={attempt} quiz={quiz} />}
@@ -924,34 +970,63 @@ export function QuizPage() {
           className="form-stack"
           onSubmit={(e) => {
             e.preventDefault();
+            if (unansweredCount > 0 && !confirmingSubmit) {
+              setConfirmingSubmit(true);
+              return;
+            }
             submit();
           }}
         >
+          <div className="quiz-progress card card-body" aria-live="polite">
+            <div className="course-progress-label">
+              <span>{answeredCount} of {questions.length} answered</span>
+              <strong>{questions.length ? Math.round((answeredCount / questions.length) * 100) : 0}%</strong>
+            </div>
+            <div className="progress" role="progressbar" aria-valuenow={answeredCount} aria-valuemin={0} aria-valuemax={questions.length} aria-label="Questions answered">
+              <div className="progress-bar" style={{ width: `${questions.length ? (answeredCount / questions.length) * 100 : 0}%` }} />
+            </div>
+            {unansweredCount > 0 && <p className="muted small">{plural(unansweredCount, 'question')} still unanswered.</p>}
+          </div>
+
+          {questions.length === 0 && (
+            <ErrorBox message="This quiz attempt has no questions. Tell your teacher, then try again later." onRetry={quizState.reload} />
+          )}
+
           {questions.map((question, qi) => {
-            const qid = question.id ?? question.questionId;
-            const type = String(question.type ?? '').toLowerCase();
+            const answerId = question.id;
+            const isWritten = question.type === 'Written';
+            const answered = Boolean(answers[answerId]?.selectedOptionId || answers[answerId]?.textAnswer?.trim());
             return (
-              <fieldset key={qid ?? qi} className="card question-card">
+              <fieldset key={answerId ?? qi} className={`card question-card${answered ? ' question-answered' : ''}`}>
                 <legend>
-                  Question {qi + 1} · {type.includes('written') ? 'Written' : 'Choose one'} ({question.points} points)
+                  Question {qi + 1} of {questions.length} · {isWritten ? 'Written' : 'Choose one'} · {question.points} points
+                  {answered ? ' · Answered' : ''}
                 </legend>
+                {question.topicName && <p className="tag-row"><span className="tag">{question.topicName}</span></p>}
                 <p className="question-prompt">{question.prompt}</p>
-                {type.includes('written') ? (
+                {isWritten ? (
                   <textarea
                     rows={5}
                     aria-label={`Answer for question ${qi + 1}`}
-                    value={answers[qid]?.textAnswer ?? ''}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [qid]: { ...prev[qid], textAnswer: e.target.value } }))}
+                    placeholder="Write your answer…"
+                    value={answers[answerId]?.textAnswer ?? ''}
+                    onChange={(e) => {
+                      setConfirmingSubmit(false);
+                      setAnswers((prev) => ({ ...prev, [answerId]: { ...prev[answerId], textAnswer: e.target.value } }));
+                    }}
                   />
                 ) : (
                   asArray(question.options).map((option) => (
-                    <label key={option.id} className="check option-row">
+                    <label key={option.id} className={`check option-row${answers[answerId]?.selectedOptionId === option.id ? ' option-selected' : ''}`}>
                       <input
                         type="radio"
-                        name={`q-${qid}`}
+                        name={`q-${answerId}`}
                         value={option.id}
-                        checked={answers[qid]?.selectedOptionId === option.id}
-                        onChange={() => setAnswers((prev) => ({ ...prev, [qid]: { ...prev[qid], selectedOptionId: option.id } }))}
+                        checked={answers[answerId]?.selectedOptionId === option.id}
+                        onChange={() => {
+                          setConfirmingSubmit(false);
+                          setAnswers((prev) => ({ ...prev, [answerId]: { ...prev[answerId], selectedOptionId: option.id } }));
+                        }}
                       />
                       {option.text}
                     </label>
@@ -960,9 +1035,23 @@ export function QuizPage() {
               </fieldset>
             );
           })}
-          <button type="submit" className="btn" disabled={action.busy}>
-            {action.busy ? 'Submitting…' : 'Submit quiz'}
-          </button>
+
+          {confirmingSubmit && unansweredCount > 0 && (
+            <div className="alert alert-warning" role="alert">
+              <strong>{plural(unansweredCount, 'question')} {unansweredCount === 1 ? 'is' : 'are'} unanswered.</strong>{' '}
+              You cannot change answers after submitting. Submit anyway, or keep answering above.
+            </div>
+          )}
+          <div className="form-actions sticky-actions">
+            {confirmingSubmit && (
+              <button type="button" className="btn btn-outline" onClick={() => setConfirmingSubmit(false)}>
+                Keep answering
+              </button>
+            )}
+            <button type="submit" className="btn" disabled={action.busy || questions.length === 0}>
+              {action.busy ? 'Submitting…' : confirmingSubmit ? 'Submit anyway' : 'Submit quiz'}
+            </button>
+          </div>
         </form>
       )}
     </section>
@@ -996,23 +1085,19 @@ export function AssignmentPage() {
       </Empty>
     );
   }
-  const submission = assignment.mySubmission ?? assignment.submission;
+  const submission = assignment.mySubmission;
   const pastDue = assignment.dueAt ? new Date(assignment.dueAt).getTime() < Date.now() : false;
 
   return (
     <section className="page-narrow">
-      <Link className="back-link" to={`/courses/${courseId}`}>
-        ← Back to course
-      </Link>
-      <p className="tag-row">
-        <span className="tag tag-blue">Assignment</span>
-        <StatusTag status={assignment.status} />
-      </p>
-      <h1>{assignment.title}</h1>
-      <p className="muted">
-        {detail.data?.course?.title}
-        {assignment.dueAt ? ` · Due ${formatDateTime(assignment.dueAt)}` : ''} · Max score {assignment.maxPoints}
-      </p>
+      <PageHeader
+        backTo={`/courses/${courseId}`}
+        backLabel="Back to course"
+        eyebrow={`${detail.data?.course?.title ?? 'Course'} · Assignment`}
+        title={assignment.title}
+        description={`${dueLabel(assignment.dueAt).text} · Max score ${assignment.maxPoints}`}
+      />
+      <p className="tag-row"><StatusTag status={assignment.status} />{submission && <StatusTag status={submission.status} />}</p>
       <Notice error={action.error} notice={action.notice} />
 
       <section className="card card-body">
@@ -1092,15 +1177,16 @@ export function TodoPage() {
   const todo = useAsync(() => get<Dto>('/learning/todo'), []);
   if (todo.loading) return <Loading label="Loading your to-do list…" />;
   if (todo.error) return <ErrorBox message={todo.error} onRetry={todo.reload} />;
-  const items = asArray(Array.isArray(todo.data) ? todo.data : pick(todo.data, 'items', 'todo'));
+  const items = asArray(todo.data);
   const filtered = items.filter((item) => type === 'all' || String(item.type ?? '').toLowerCase().includes(type));
 
   return (
     <>
       <div className="section-heading">
         <div>
-          <h1>Quizzes and assignments</h1>
-          <p className="muted">Keep track of work due across your courses.</p>
+          <p className="eyebrow">Student work</p>
+          <h1>To do</h1>
+          <p className="page-description">Only work that still needs your action. Submitted and graded items live in Grades.</p>
         </div>
         <Field label="Type">
           <select value={type} onChange={(e) => setType(e.target.value)}>
@@ -1115,7 +1201,7 @@ export function TodoPage() {
           <TodoList items={filtered} />
         </div>
       ) : (
-        <Empty title="Nothing to do here" />
+        <Empty title="Nothing to do here"><p className="muted">Submitted and graded work is available in Grades.</p><Link className="btn" to="/grades">View grades</Link></Empty>
       )}
     </>
   );
@@ -1126,13 +1212,12 @@ export function GradesPage() {
   if (grades.loading) return <Loading label="Loading your grades…" />;
   if (grades.error) return <ErrorBox message={grades.error} onRetry={grades.reload} />;
   const data = grades.data ?? {};
-  const overall = pick(data, 'overallPercent', 'overall', 'overallGrade');
-  const courses = asArray(pick(data, 'courses', 'byCourse'));
+  const overall = data.overallPercent;
+  const courses = asArray(data.courses);
 
   return (
     <>
-      <h1>My grades</h1>
-      <p className="muted">Your graded quizzes and assignments across enrolled courses.</p>
+      <PageHeader eyebrow="Student work" title="My grades" description="Submitted, pending, and graded quizzes and assignments across your enrolled courses." />
       {typeof overall === 'number' && (
         <section className="card card-body overall-grade">
           <div>
@@ -1145,7 +1230,7 @@ export function GradesPage() {
       {courses.length ? (
         <div className="stack section-gap">
           {courses.map((course, i) => {
-            const items = asArray(pick(course, 'items', 'grades', 'results'));
+            const items = asArray(course.items);
             return (
               <section key={course.courseId ?? course.id ?? i} className="card card-body">
                 <div className="section-heading">

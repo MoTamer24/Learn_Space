@@ -2,15 +2,18 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { del, downloadFile, get, post, put, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
-import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, Loading, Notice, StatusTag } from '../components';
+import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, Loading, Notice, PageHeader, StatusTag } from '../components';
 import { useAction, useAsync } from '../hooks';
 import {
   DAYS,
   asArray,
   formatDateTime,
   fromDateTimeInput,
+  dueLabel,
   pick,
+  plural,
   scheduleLabel,
+  statusLabel,
   toDateInput,
   toDateTimeInput,
 } from '../utils';
@@ -83,30 +86,26 @@ export function TeacherDashboard() {
       get<Dto>('/dashboard/teacher').catch(() => ({})),
       get<Dto[]>('/teachers/me/courses').then(asArray).catch(() => []),
     ]);
-    return { data, courses: courses.length ? courses : asArray(pick(data, 'courses', 'myCourses')) };
+    return { data, courses: courses.length ? courses : asArray((data as Dto).courses) };
   }, []);
 
   if (dashboard.loading) return <Loading label="Loading your dashboard…" />;
   if (dashboard.error) return <ErrorBox message={dashboard.error} onRetry={dashboard.reload} />;
   const data: Dto = dashboard.data?.data ?? {};
   const courses = dashboard.data?.courses ?? [];
-  const stats = data.stats ?? { courses: data.courseCount, enrolledStudents: data.enrolledStudentCount, waitingForGrading: data.waitingForGradingCount };
-  const upcomingGrading = asArray(pick(data, 'upcomingGrading', 'grading', 'pendingGrading'));
-  const schedule = asArray(pick(data, 'weeklySchedule', 'schedule'));
+  const stats = { courses: data.courseCount, enrolledStudents: data.enrolledStudentCount, waitingForGrading: data.waitingForGradingCount };
+  const upcomingGrading = asArray(data.upcomingGrading);
+  const schedule = asArray(data.weeklySchedule);
   const statEntries = Object.entries(stats).filter(([, v]) => typeof v === 'number' || typeof v === 'string');
 
   return (
     <>
-      <section className="welcome-banner">
-        <div className="welcome-copy">
-          <h1>Welcome back{user ? `, ${user.displayName.split(' ')[0]}` : ''}</h1>
-          <p>Here is what is happening with your courses this week.</p>
-        </div>
-        <Link className="btn" to="/teacher/courses/new">
-          Add course
-        </Link>
-        <span className="welcome-illustration" aria-hidden="true">🎓</span>
-      </section>
+      <PageHeader
+        eyebrow="Teacher dashboard"
+        title={`Welcome back${user ? `, ${user.displayName.split(' ')[0]}` : ''}`}
+        description={upcomingGrading.length ? `${plural(upcomingGrading.length, 'item')} waiting for grading. Start there, then manage your courses.` : 'No grading is waiting. Manage your courses or create a new one.'}
+        actions={<Link className="btn" to="/teacher/courses/new">Add course</Link>}
+      />
 
       {statEntries.length > 0 && (
         <section className="stats-grid" aria-label="Teaching overview">
@@ -172,9 +171,8 @@ export function TeacherDashboard() {
                   <Link to="/teacher/grading">
                     <span>
                       <strong>{item.title ?? 'Submission'}</strong>
-                      <small>
-                        {item.studentName ?? ''} {item.courseTitle ? `· ${item.courseTitle}` : ''}
-                      </small>
+                      <small>{item.type} · {item.courseTitle ?? 'Course'} · {statusLabel(item.status)}</small>
+                      {item.dueAt && <small className={`due-label due-${dueLabel(item.dueAt).urgency}`}>{dueLabel(item.dueAt).text}</small>}
                     </span>
                     <span className="task-arrow" aria-hidden="true">→</span>
                   </Link>
@@ -189,7 +187,7 @@ export function TeacherDashboard() {
               <h3 className="section-gap">This week</h3>
               <ul className="plain-list">
                 {schedule.map((entry, i) => (
-                  <li key={entry.id ?? i}>
+                  <li key={`${entry.courseId}-${entry.groupId}-${entry.dayOfWeek}-${entry.startTime}-${i}`}>
                     <strong>{entry.courseTitle ?? entry.title ?? 'Session'}</strong>
                     <span className="muted"> · {scheduleLabel([entry])}</span>
                   </li>
@@ -252,6 +250,7 @@ export function CourseFormPage() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void action.run(async () => {
+      if (startDate && endDate && endDate < startDate) throw new Error('End date cannot be before the start date.');
       const base = {
         title: title.trim(),
         description,
@@ -278,13 +277,16 @@ export function CourseFormPage() {
 
   return (
     <section className="page-narrow">
-      <h1>{editing ? 'Edit course' : 'Add a course'}</h1>
-      <p className="muted">
-        {editing ? 'Update the course details students see.' : 'Add course details and set the repeating weekly session for the main group. It starts as a draft.'}
-      </p>
+      <PageHeader
+        backTo="/teacher"
+        backLabel="Teacher dashboard"
+        eyebrow="Courses"
+        title={editing ? 'Edit course' : 'Add a course'}
+        description={editing ? 'Update the course details students see.' : 'Add course details and set the repeating weekly session for the main group. It starts as a draft.'}
+      />
       <form onSubmit={submit} className="card card-body form-stack">
         <Notice error={action.error ?? initial.error} notice={action.notice} />
-        <Field label="Course title">
+        <Field label="Course title" hint="Use a clear name students will recognize.">
           <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Intro to Physics" />
         </Field>
         <div className="form-grid">
@@ -311,10 +313,10 @@ export function CourseFormPage() {
             </select>
           </Field>
         </div>
-        <Field label="Description">
+        <Field label="Description" hint="What students will learn and who the course is for.">
           <textarea rows={4} required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What will students learn?" />
         </Field>
-        <Field label="Course cover image">
+        <Field label="Course cover image" hint="JPG, PNG, or WebP, up to 5 MB.">
           <input type="file" accept="image/*" onChange={(e) => setCover(e.target.files?.[0] ?? null)} />
         </Field>
         <div className="form-grid">
@@ -331,7 +333,7 @@ export function CourseFormPage() {
               <Field label="Main group name">
                 <input required value={groupName} onChange={(e) => setGroupName(e.target.value)} />
               </Field>
-              <Field label="Group capacity">
+              <Field label="Group capacity" hint="Maximum students in the main group.">
                 <input type="number" min={1} value={groupCapacity} onChange={(e) => setGroupCapacity(Number(e.target.value))} />
               </Field>
             </div>
@@ -500,7 +502,7 @@ function TopicManager({ courseId, topics, reload }: { courseId: string; topics: 
         <Field label="Topic name">
           <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Newton's laws" />
         </Field>
-        <Field label="Description">
+        <Field label="Description" hint="What students will learn and who the course is for.">
           <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
         <div className="form-actions">
@@ -719,7 +721,7 @@ function LectureManager({ courseId, lectures, reload }: { courseId: string; lect
         <Field label="Lecture title">
           <input required value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>
-        <Field label="Description">
+        <Field label="Description" hint="What students will learn and who the course is for.">
           <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
         <div className="form-grid">
@@ -871,6 +873,7 @@ export function ManageCoursePage() {
   const { id } = useParams();
   const action = useAction();
   const [cover, setCover] = useState<File | null>(null);
+  const [tab, setTab] = useState<'overview' | 'lectures' | 'assessments' | 'groups'>('overview');
 
   const detail = useAsync(async () => {
     const [course, groups, topics, lectures, quizzes, assignments] = await Promise.all([
@@ -891,14 +894,17 @@ export function ManageCoursePage() {
 
   return (
     <>
-      <Link className="back-link" to="/teacher">
-        ← Teacher dashboard
-      </Link>
+      <PageHeader
+        backTo="/teacher"
+        backLabel="Teacher dashboard"
+        eyebrow="Course management"
+        title={course.title}
+        description={course.description}
+      />
       <p className="tag-row">
         <StatusTag status={course.status} />
+        <span className="muted">{plural(course.lectureCount ?? lectures.length, 'lecture')} · {plural(course.enrollmentCount ?? 0, 'student')} · {plural(groups.length, 'group')}</span>
       </p>
-      <h1>Manage {course.title}</h1>
-      <p className="muted">{course.description}</p>
       <Notice error={action.error} notice={action.notice} />
       <div className="form-actions">
         <Link className="btn btn-outline" to={`/teacher/courses/${id}/edit`}>
@@ -938,7 +944,7 @@ export function ManageCoursePage() {
           }, 'Cover updated.');
         }}
       >
-        <Field label="Course cover image">
+        <Field label="Course cover image" hint="JPG, PNG, or WebP, up to 5 MB.">
           <input type="file" accept="image/*" onChange={(e) => setCover(e.target.files?.[0] ?? null)} />
         </Field>
         <button type="submit" className="btn btn-outline" disabled={action.busy || !cover}>
@@ -946,14 +952,40 @@ export function ManageCoursePage() {
         </button>
       </form>
 
+      <nav className="manage-tabs" aria-label="Course management sections">
+        {([
+          ['overview', 'Overview'],
+          ['lectures', `Lectures (${lectures.length})`],
+          ['assessments', `Quizzes & assignments (${quizzes.length + assignments.length})`],
+          ['groups', `Groups & topics (${groups.length})`],
+        ] as const).map(([value, label]) => (
+          <button key={value} type="button" className={tab === value ? 'active' : ''} aria-pressed={tab === value} onClick={() => setTab(value)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'overview' && (
+        <section className="card card-body section-gap">
+          <h2>Course overview</h2>
+          <div className="overview-grid">
+            <div><span className="muted">Lectures</span><strong>{lectures.length}</strong><button type="button" className="link-button" onClick={() => setTab('lectures')}>Manage lectures</button></div>
+            <div><span className="muted">Quizzes</span><strong>{quizzes.length}</strong><button type="button" className="link-button" onClick={() => setTab('assessments')}>Manage quizzes</button></div>
+            <div><span className="muted">Assignments</span><strong>{assignments.length}</strong><button type="button" className="link-button" onClick={() => setTab('assessments')}>Manage assignments</button></div>
+            <div><span className="muted">Groups</span><strong>{groups.length}</strong><button type="button" className="link-button" onClick={() => setTab('groups')}>Manage groups</button></div>
+          </div>
+          <p className="muted">Publish when lectures and assessments are ready for enrolled students. Draft content stays hidden from students.</p>
+        </section>
+      )}
+
       <div className="manage-grid section-gap">
         <div className="stack">
-          <GroupManager courseId={id!} groups={groups} reload={detail.reload} />
-          <TopicManager courseId={id!} topics={topics} reload={detail.reload} />
-          <AssignmentManager courseId={id!} assignments={assignments} reload={detail.reload} />
+          {tab === 'groups' && <><GroupManager courseId={id!} groups={groups} reload={detail.reload} /><TopicManager courseId={id!} topics={topics} reload={detail.reload} /></>}
+          {tab === 'assessments' && <AssignmentManager courseId={id!} assignments={assignments} reload={detail.reload} />}
         </div>
         <div className="stack">
-          <LectureManager courseId={id!} lectures={lectures} reload={detail.reload} />
+          {tab === 'lectures' && <LectureManager courseId={id!} lectures={lectures} reload={detail.reload} />}
+          {tab === 'assessments' && (
           <section className="card card-body" aria-labelledby="quizzes-heading">
             <div className="section-heading">
               <h2 id="quizzes-heading">Manual quizzes</h2>
@@ -997,6 +1029,7 @@ export function ManageCoursePage() {
               {!quizzes.length && <p className="muted">No quizzes yet. Create one manually; AI generation comes later.</p>}
             </div>
           </section>
+          )}
         </div>
       </div>
     </>
@@ -1122,13 +1155,13 @@ export function QuizBuilderPage() {
 
   return (
     <section className="page-narrow">
-      <Link className="back-link" to={courseId ? `/teacher/courses/${courseId}/manage` : '/teacher'}>
-        ← Back to course
-      </Link>
-      <h1>{editing ? 'Edit quiz' : 'Create manual quiz'}</h1>
-      <p className="muted">
-        {initial.data?.course?.title} · {questions.length} questions · {totalPoints} total points
-      </p>
+      <PageHeader
+        backTo={courseId ? `/teacher/courses/${courseId}/manage` : '/teacher'}
+        backLabel="Back to course"
+        eyebrow={initial.data?.course?.title ?? 'Manual quiz'}
+        title={editing ? 'Edit quiz' : 'Create manual quiz'}
+        description={`${plural(questions.length, 'question')} · ${totalPoints} total points. Students get one timed attempt.`}
+      />
       <form onSubmit={submit} className="form-stack">
         <Notice error={action.error} notice={action.notice} />
         <section className="card card-body form-stack">
@@ -1299,8 +1332,7 @@ export function StudentsPage() {
 
   return (
     <>
-      <h1>My students</h1>
-      <p className="muted">Students enrolled in your courses.</p>
+      <PageHeader eyebrow="Teaching" title="My students" description="Students enrolled in your courses, by group and progress." />
       <div className="search-filters">
         <Field label="Course">
           <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
@@ -1420,7 +1452,7 @@ function QuizGrading({ quizId }: { quizId: string }) {
           onSubmit={(e) => {
             e.preventDefault();
             void action.run(async () => {
-              const written = answers.filter((a) => String(a.type ?? a.questionType ?? '').toLowerCase().includes('written') || a.textAnswer !== undefined);
+              const written = answers.filter((a) => a.type === 'Written');
               await post(`/attempts/${attempt.id}/grade`, {
                 feedback,
                 answers: written.map((a) => {
@@ -1436,12 +1468,13 @@ function QuizGrading({ quizId }: { quizId: string }) {
           <h3>{attempt.studentName ?? attempt.student?.displayName ?? 'Student attempt'}</h3>
           {answers.map((answer, i) => {
             const key = answer.id ?? answer.answerId;
-            const isWritten = String(answer.type ?? answer.questionType ?? '').toLowerCase().includes('written') || answer.textAnswer !== undefined;
+            const isWritten = answer.type === 'Written';
             return (
               <article key={key ?? i} className="question-card">
                 <h4>{answer.prompt ?? answer.question?.prompt ?? `Question ${i + 1}`}</h4>
                 {answer.textAnswer && <p className="submission-answer">{answer.textAnswer}</p>}
-                {answer.selectedOptionText && <p>Selected: {answer.selectedOptionText}</p>}
+                {answer.selectedOptionText && <p><strong>Selected:</strong> {answer.selectedOptionText}</p>}
+                {answer.correctOptionText && answer.correctOptionText !== answer.selectedOptionText && <p><strong>Correct:</strong> {answer.correctOptionText}</p>}
                 {isWritten ? (
                   <div className="form-grid">
                     <Field label={`Points (max ${answer.points ?? answer.maxPoints ?? ''})`}>
@@ -1586,8 +1619,7 @@ export function GradingPage() {
 
   return (
     <>
-      <h1>Grading</h1>
-      <p className="muted">Review quiz attempts and assignment submissions from your students.</p>
+      <PageHeader eyebrow="Teaching" title="Grading" description="Review quiz attempts and assignment submissions from your students." />
       <div className="search-filters">
         <Field label="Course">
           <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>

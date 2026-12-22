@@ -49,19 +49,40 @@ export class ApiError extends Error {
   }
 }
 
+function friendlyError(message: string, status: number): string {
+  const text = String(message ?? '').trim();
+  if (/could not be converted|JSON value|BytePositionInLine|LearnSpace\.Api\./i.test(text)) {
+    return 'Some fields could not be saved. Check the form values and try again.';
+  }
+  if (/^The request field is required\.?$/i.test(text)) return 'Please complete the required fields and try again.';
+  if (status === 401) return 'Your session has expired. Please sign in again.';
+  if (status === 403) return text && !/forbidden/i.test(text) ? text : 'You do not have permission to do that.';
+  if (status === 404) return text && !/not found/i.test(text) ? text : 'We could not find what you were looking for.';
+  if (status >= 500) return 'Something went wrong on the server. Please try again in a moment.';
+  return text || 'Something went wrong. Please try again.';
+}
+
 async function parseError(res: Response): Promise<ApiError> {
-  let message = `Request failed (${res.status})`;
+  let message = '';
   try {
     const body = await res.json();
-    message = body.detail || body.title || body.message || message;
     if (body.errors && typeof body.errors === 'object') {
-      const parts = Object.values(body.errors).flat().filter(Boolean);
+      const parts = Object.values(body.errors).flat().filter(Boolean).map(String);
       if (parts.length) message = parts.join(' ');
     }
+    message = message || body.detail || body.title || body.message || '';
   } catch {
-    /* keep default */
+    /* keep friendly fallback below */
   }
-  return new ApiError(res.status, message);
+  return new ApiError(res.status, friendlyError(message, res.status));
+}
+
+async function fetchApi(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new ApiError(0, 'Could not reach the LearnSpace server. Check that the backend is running, then try again.');
+  }
 }
 
 function authHeaders(): Record<string, string> {
@@ -76,7 +97,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(body);
   }
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers, body: body as BodyInit | undefined });
+  const res = await fetchApi(`${API_BASE}${path}`, { ...options, headers, body: body as BodyInit | undefined });
   if (!res.ok) throw await parseError(res);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
@@ -94,7 +115,7 @@ export function upload<T = any>(path: string, form: FormData, method = 'POST'): 
 
 /** Fetch a binary endpoint with auth and return an object URL (caller revokes). */
 export async function fetchObjectUrl(path: string): Promise<string> {
-  const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() });
+  const res = await fetchApi(`${API_BASE}${path}`, { headers: authHeaders() });
   if (!res.ok) throw await parseError(res);
   const blob = await res.blob();
   return URL.createObjectURL(blob);
@@ -102,7 +123,7 @@ export async function fetchObjectUrl(path: string): Promise<string> {
 
 /** Download a binary endpoint with auth, using the server filename when present. */
 export async function downloadFile(path: string, fallbackName = 'download'): Promise<void> {
-  const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() });
+  const res = await fetchApi(`${API_BASE}${path}`, { headers: authHeaders() });
   if (!res.ok) throw await parseError(res);
   const disposition = res.headers.get('content-disposition') || '';
   const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);

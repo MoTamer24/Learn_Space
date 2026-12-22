@@ -91,3 +91,51 @@ export function courseLevelName(course: Dto): string | undefined {
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong. Please try again.';
 }
+
+
+const TEACHING_TYPE_LABELS: Record<string, string> = {
+  SchoolTeacher: 'School teacher',
+  UniversityProfessor: 'University professor',
+  Tutor: 'Private tutor',
+  Other: 'Other',
+};
+
+export function teachingTypeLabel(value?: string | null): string {
+  if (!value) return 'Teacher';
+  return TEACHING_TYPE_LABELS[value] ?? value;
+}
+
+export function statusLabel(status?: string | null): string {
+  if (!status) return '';
+  const labels: Record<string, string> = {
+    NotStarted: 'Not started',
+    InProgress: 'In progress',
+    NotSubmitted: 'Not submitted',
+    PendingGrading: 'Pending grading',
+    Submitted: 'Submitted',
+    Graded: 'Graded',
+    Published: 'Published',
+    Draft: 'Draft',
+    Active: 'Active',
+    Ready: 'Video ready',
+    None: 'No video',
+    Failed: 'Video failed',
+  };
+  return labels[status] ?? status.replace(/([a-z])([A-Z])/g, '$1 $2');
+}
+
+export function dueLabel(value?: string | null): { text: string; urgency: 'overdue' | 'soon' | 'normal' | 'none' } {
+  if (!value) return { text: 'No due date', urgency: 'none' };
+  const due = new Date(value);
+  if (Number.isNaN(due.getTime())) return { text: `Due ${value}`, urgency: 'normal' };
+  const diffMs = due.getTime() - Date.now();
+  const diffHours = diffMs / 3_600_000;
+  if (diffMs < 0) return { text: `Overdue · was due ${formatDateTime(value)}`, urgency: 'overdue' };
+  if (diffHours < 24) return { text: `Due today · ${formatDateTime(value)}`, urgency: 'soon' };
+  if (diffHours < 72) return { text: `Due soon · ${formatDateTime(value)}`, urgency: 'soon' };
+  return { text: `Due ${formatDateTime(value)}`, urgency: 'normal' };
+}
+
+export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}

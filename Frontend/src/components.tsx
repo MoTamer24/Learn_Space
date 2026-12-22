@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { API_BASE, resolveUrl, type Dto } from './api';
 import { useAuth } from './auth';
-import { courseLevelName, courseSubjectName, courseTeacherName, initials, scheduleLabel } from './utils';
+import { courseLevelName, courseSubjectName, courseTeacherName, initials, plural, scheduleLabel, statusLabel } from './utils';
 
 export function Logo() {
   return (
@@ -14,6 +14,7 @@ export function Logo() {
 }
 
 const STUDENT_NAV = [
+  // Primary student navigation
   { to: '/student', label: 'Dashboard', icon: '⌂' },
   { to: '/explore', label: 'Explore courses', icon: '▣' },
   { to: '/teachers', label: 'Teachers', icon: '♙' },
@@ -31,10 +32,19 @@ const TEACHER_NAV = [
   { to: '/profile', label: 'My Space / Profile', icon: '◉' },
 ];
 
+const PAGE_TITLES: Record<string, string> = {
+  '/student': 'Dashboard', '/explore': 'Explore courses', '/teachers': 'Teachers', '/my-courses': 'My courses',
+  '/todo': 'To do', '/grades': 'Grades', '/profile': 'Profile', '/teacher': 'Teacher dashboard',
+  '/teacher/setup': 'Teacher setup', '/teacher/courses/new': 'Add course', '/teacher/students': 'Students',
+  '/teacher/grading': 'Grading',
+};
+
 export function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const nav = user?.role === 'Teacher' ? TEACHER_NAV : STUDENT_NAV;
+  const pageTitle = PAGE_TITLES[location.pathname] ?? (location.pathname.startsWith('/courses/') ? 'Course' : location.pathname.startsWith('/quizzes/') ? 'Quiz' : location.pathname.startsWith('/teacher/') ? 'Teaching' : 'LearnSpace');
 
   return (
     <div className="app-shell">
@@ -63,7 +73,7 @@ export function AppLayout() {
       </aside>
       <div className="app-page">
         <header className="topbar">
-          <span className="topbar-title">LearnSpace</span>
+          <span className="topbar-title">{pageTitle}</span>
           {user && (
             <div className="topbar-user">
               <span className="user-avatar" aria-hidden="true">{initials(user.displayName)}</span>
@@ -74,7 +84,7 @@ export function AppLayout() {
             </div>
           )}
         </header>
-        <main className="container app-content">
+        <main className="container app-content" id="main-content">
           <Outlet />
         </main>
       </div>
@@ -118,12 +128,12 @@ export function Notice({ error, notice }: { error?: string | null; notice?: stri
     <>
       {error && (
         <p className="alert alert-error" role="alert">
-          {error}
+          <span aria-hidden="true">!</span> {error}
         </p>
       )}
       {notice && (
         <p className="alert alert-success" role="status">
-          {notice}
+          <span aria-hidden="true">✓</span> {notice}
         </p>
       )}
     </>
@@ -147,13 +157,52 @@ export function ProgressBar({ percent }: { percent?: number | null }) {
 
 export function StatusTag({ status }: { status?: string | null }) {
   if (!status) return null;
-  const normalized = String(status).toLowerCase();
-  const cls = normalized.includes('publish') || normalized === 'graded' || normalized === 'active' || normalized === 'ready' || normalized === 'submitted'
-    ? 'tag'
-    : normalized.includes('pending') || normalized.includes('draft') || normalized.includes('late')
-      ? 'tag tag-warn'
-      : 'tag tag-gray';
-  return <span className={cls}>{status}</span>;
+  const normalized = String(status).toLowerCase().replace(/\s+/g, '');
+  const cls =
+    ['published', 'graded', 'active', 'ready', 'submitted'].includes(normalized)
+      ? 'tag tag-success'
+      : ['pendinggrading', 'draft', 'late', 'notsubmitted', 'notstarted'].includes(normalized)
+        ? 'tag tag-warn'
+        : normalized === 'inprogress'
+          ? 'tag tag-blue'
+          : normalized === 'failed'
+            ? 'tag tag-danger'
+            : 'tag tag-gray';
+  return <span className={cls}>{statusLabel(status)}</span>;
+}
+
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  actions,
+  backTo,
+  backLabel,
+}: {
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  backTo?: string;
+  backLabel?: string;
+}) {
+  return (
+    <header className="page-header">
+      {backTo && (
+        <Link className="back-link" to={backTo}>
+          ← {backLabel ?? 'Back'}
+        </Link>
+      )}
+      <div className="page-header-row">
+        <div>
+          {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+          <h1>{title}</h1>
+          {description && <p className="page-description">{description}</p>}
+        </div>
+        {actions && <div className="page-header-actions">{actions}</div>}
+      </div>
+    </header>
+  );
 }
 
 export function CourseCover({ course }: { course: Dto }) {
@@ -183,8 +232,13 @@ export function CourseCard({ course, action }: { course: Dto; action?: ReactNode
           {course.isEnrolled && <span className="tag tag-blue">Enrolled</span>}
         </p>
         <h3>{course.title}</h3>
-        <p className="muted">{courseTeacherName(course)}</p>
-        {firstGroup && <p className="muted small">{scheduleLabel(firstGroup.schedules)}</p>}
+        <p className="muted course-teacher">{courseTeacherName(course)}</p>
+        {course.description && <p className="muted small course-card-description">{course.description}</p>}
+        <ul className="course-meta" aria-label="Course details">
+          {typeof course.lectureCount === 'number' && <li>{plural(course.lectureCount, 'lecture')}</li>}
+          {typeof course.enrollmentCount === 'number' && <li>{plural(course.enrollmentCount, 'student')}</li>}
+          {firstGroup && <li>{scheduleLabel(firstGroup.schedules)}</li>}
+        </ul>
         {typeof course.progressPercent === 'number' && course.isEnrolled && <ProgressBar percent={course.progressPercent} />}
         <div className="card-actions">
           {action ?? (
@@ -212,7 +266,7 @@ export function ConfirmButton({
   children,
   confirmText,
   onConfirm,
-  className = 'btn btn-outline btn-small',
+  className = 'btn btn-outline btn-small btn-danger-outline',
   disabled,
 }: {
   children: ReactNode;

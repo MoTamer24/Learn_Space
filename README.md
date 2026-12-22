@@ -12,7 +12,16 @@ docs/       API contract and deferred-items list
 
 ## Run locally
 
-Prerequisites: .NET SDK 10, Node.js 20+, and Docker (for PostgreSQL) or a local PostgreSQL instance.
+Prerequisites: .NET SDK 10, Node.js 20+, Docker (for PostgreSQL), and `make`.
+
+```bash
+make setup   # first time only
+make dev     # PostgreSQL + API (:5080) + frontend (:5173)
+```
+
+Other targets: `make backend`, `make frontend`, `make build`, `make db-up`, `make db-down`, `make db-reset`, `make help`.
+
+Manual alternative:
 
 ```bash
 # 1) PostgreSQL on localhost:5433

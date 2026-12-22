@@ -47,3 +47,10 @@ Items intentionally deferred from the first functioning base. “Later” means 
 - CI/CD, production deployment, monitoring, structured logging, alerting, and load testing.
 - Database backup/restore drills and disaster-recovery plan.
 - Accessibility audit and broader browser/device testing.
+
+
+## Teacher time management (added 2026-12-22)
+
+- Warn a teacher when two groups or class sessions overlap in the same time slot.
+- Show the conflicting course/group/session before saving, and let the teacher adjust the schedule.
+- Later, add a weekly teacher timetable view across all courses/groups to help manage time.

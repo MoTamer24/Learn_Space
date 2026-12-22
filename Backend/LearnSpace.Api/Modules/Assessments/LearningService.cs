@@ -36,22 +36,24 @@ public class LearningService(
             .Where(s => s.StudentUserId == studentUserId && assignmentIds.Contains(s.AssignmentId))
             .ToDictionaryAsync(s => s.AssignmentId, ct);
 
+        // To do is an action list, not a history: submitted, pending-grading,
+        // and graded work belongs in Grades/course pages, not here.
         var items = new List<TodoItemDto>();
-        items.AddRange(quizzes.Select(quiz =>
-        {
-            attempts.TryGetValue(quiz.Id, out var attempt);
-            var status = attempt?.Status.ToString() ?? "NotStarted";
-            return new TodoItemDto(quiz.Id, "Quiz", quiz.CourseId, courseTitles.GetValueOrDefault(quiz.CourseId, ""),
-                quiz.Title, quiz.DueAt, status, attempt?.Score, quizPoints.GetValueOrDefault(quiz.Id));
-        }));
-        items.AddRange(assignments.Select(assignment =>
-        {
-            submissions.TryGetValue(assignment.Id, out var submission);
-            var status = submission is null ? "NotSubmitted" : submission.Status.ToString();
-            return new TodoItemDto(assignment.Id, "Assignment", assignment.CourseId,
+        items.AddRange(quizzes
+            .Where(quiz => !attempts.TryGetValue(quiz.Id, out var attempt)
+                           || attempt.Status == AttemptStatus.InProgress)
+            .Select(quiz =>
+            {
+                attempts.TryGetValue(quiz.Id, out var attempt);
+                var status = attempt?.Status.ToString() ?? "NotStarted";
+                return new TodoItemDto(quiz.Id, "Quiz", quiz.CourseId, courseTitles.GetValueOrDefault(quiz.CourseId, ""),
+                    quiz.Title, quiz.DueAt, status, attempt?.Score, quizPoints.GetValueOrDefault(quiz.Id));
+            }));
+        items.AddRange(assignments
+            .Where(assignment => !submissions.ContainsKey(assignment.Id))
+            .Select(assignment => new TodoItemDto(assignment.Id, "Assignment", assignment.CourseId,
                 courseTitles.GetValueOrDefault(assignment.CourseId, ""), assignment.Title, assignment.DueAt,
-                status, submission?.Score, assignment.MaxPoints);
-        }));
+                "NotSubmitted", null, assignment.MaxPoints)));
         return items.OrderBy(i => i.DueAt ?? DateTime.MaxValue).ThenBy(i => i.Title).ToList();
     }
 

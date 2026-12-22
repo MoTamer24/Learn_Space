@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { get, put, upload, type Dto, type Role } from '../api';
 import { homePathFor, useAuth } from '../auth';
-import { Field, Loading, Logo, Notice } from '../components';
+import { Field, Loading, Logo, Notice, PageHeader } from '../components';
 import { useAction, useAsync } from '../hooks';
 import { asArray } from '../utils';
 
@@ -142,7 +142,14 @@ export function RegisterPage() {
   );
 }
 
-const TEACHING_TYPES = ['School teacher', 'University professor', 'Private tutor', 'Other'];
+const TEACHING_TYPES = [
+  { value: 'SchoolTeacher', label: 'School teacher' },
+  { value: 'UniversityProfessor', label: 'University professor' },
+  { value: 'Tutor', label: 'Private tutor' },
+  { value: 'Other', label: 'Other' },
+] as const;
+type TeachingType = (typeof TEACHING_TYPES)[number]['value'];
+const isTeachingType = (value: unknown): value is TeachingType => TEACHING_TYPES.some((t) => t.value === value);
 
 export function TeacherProfileForm({ setup = false }: { setup?: boolean }) {
   const { user, refreshUser } = useAuth();
@@ -160,7 +167,7 @@ export function TeacherProfileForm({ setup = false }: { setup?: boolean }) {
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [accentColor, setAccentColor] = useState('#2f6fed');
-  const [teachingType, setTeachingType] = useState(TEACHING_TYPES[0]);
+  const [teachingType, setTeachingType] = useState<TeachingType>('SchoolTeacher');
   const [subjectIds, setSubjectIds] = useState<string[]>([]);
   const [levelIds, setLevelIds] = useState<string[]>([]);
   const [logo, setLogo] = useState<File | null>(null);
@@ -169,11 +176,11 @@ export function TeacherProfileForm({ setup = false }: { setup?: boolean }) {
 
   useEffect(() => {
     if (!catalog.data || hydrated) return;
-    const me = catalog.data.me ?? {};
+    const me = catalog.data.me?.teacher ?? catalog.data.me ?? {};
     setDisplayName(me.displayName ?? user?.displayName ?? '');
     setBio(me.bio ?? '');
     setAccentColor(me.accentColor ?? '#2f6fed');
-    setTeachingType(me.teachingType ?? TEACHING_TYPES[0]);
+    setTeachingType(isTeachingType(me.teachingType) ? me.teachingType : 'SchoolTeacher');
     setSubjectIds(asArray(me.subjects).map((s) => s.id).filter(Boolean));
     setLevelIds(asArray(me.levels).map((l) => l.id).filter(Boolean));
     setHydrated(true);
@@ -187,7 +194,10 @@ export function TeacherProfileForm({ setup = false }: { setup?: boolean }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void action.run(async () => {
-      await put('/teachers/me/profile', { displayName: displayName.trim(), bio, accentColor, teachingType, subjectIds, levelIds });
+      if (!displayName.trim()) throw new Error('Enter the name students will see.');
+      if (!subjectIds.length) throw new Error('Choose at least one subject you teach.');
+      if (!levelIds.length) throw new Error('Choose at least one level or year you teach.');
+      await put('/teachers/me/profile', { displayName: displayName.trim(), bio: bio.trim(), accentColor, teachingType, subjectIds, levelIds });
       if (logo) {
         const form = new FormData();
         form.append('file', logo);
@@ -205,32 +215,35 @@ export function TeacherProfileForm({ setup = false }: { setup?: boolean }) {
 
   return (
     <section className="page-narrow">
-      <h1>{setup ? 'Set up your teacher space' : 'My Space / Profile'}</h1>
-      <p className="muted">{setup ? 'Tell students what you teach. You can change this later.' : 'This is how students see you on LearnSpace.'}</p>
+      <PageHeader
+        eyebrow={setup ? 'Teacher setup' : 'Teacher space'}
+        title={setup ? 'Set up your teacher space' : 'My Space / Profile'}
+        description={setup ? 'Tell students what you teach. You can change this later.' : 'This is how students see you on LearnSpace.'}
+      />
       <form onSubmit={submit} className="card card-body form-stack">
         <Notice error={action.error ?? catalog.error} notice={action.notice} />
-        <Field label="Display name">
+        <Field label="Display name" hint="Shown on your teacher space and course cards.">
           <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         </Field>
-        <Field label="Bio">
+        <Field label="Bio" hint="A short introduction: experience, style, and who your courses help.">
           <textarea rows={4} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="A short introduction for your students" />
         </Field>
         <div className="form-grid">
           <Field label="I teach as">
-            <select value={teachingType} onChange={(e) => setTeachingType(e.target.value)}>
+            <select value={teachingType} onChange={(e) => setTeachingType(e.target.value as TeachingType)}>
               {TEACHING_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
+                <option key={t.value} value={t.value}>
+                  {t.label}
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Accent color">
+          <Field label="Accent color" hint="Used to personalize your teacher space.">
             <input type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} />
           </Field>
         </div>
         <fieldset className="field">
-          <legend>Subjects</legend>
+          <legend>Subjects <span className="muted">(choose at least one)</span></legend>
           <div className="chips">
             {catalog.data?.subjects.map((s) => (
               <label key={s.id} className="check">
@@ -241,7 +254,7 @@ export function TeacherProfileForm({ setup = false }: { setup?: boolean }) {
           </div>
         </fieldset>
         <fieldset className="field">
-          <legend>Levels / years</legend>
+          <legend>Levels / years <span className="muted">(choose at least one)</span></legend>
           <div className="chips">
             {catalog.data?.levels.map((l) => (
               <label key={l.id} className="check">
@@ -252,10 +265,10 @@ export function TeacherProfileForm({ setup = false }: { setup?: boolean }) {
           </div>
         </fieldset>
         <div className="form-grid">
-          <Field label="Logo / photo">
+          <Field label="Logo / photo" hint="JPG, PNG, or WebP, up to 5 MB.">
             <input type="file" accept="image/*" onChange={(e) => setLogo(e.target.files?.[0] ?? null)} />
           </Field>
-          <Field label="Banner">
+          <Field label="Banner" hint="A wide image for the top of your teacher space.">
             <input type="file" accept="image/*" onChange={(e) => setBanner(e.target.files?.[0] ?? null)} />
           </Field>
         </div>
@@ -273,7 +286,7 @@ export function ProfilePage() {
   if (user.role === 'Teacher') return <TeacherProfileForm />;
   return (
     <section className="page-narrow">
-      <h1>My profile</h1>
+      <PageHeader eyebrow="Account" title="My profile" description="Your LearnSpace account details." />
       <div className="card card-body form-stack">
         <p>
           <strong>Name:</strong> {user.displayName}
