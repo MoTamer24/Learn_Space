@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router
 import { API_BASE, downloadFile, fetchObjectUrl, get, post, put, query, resolveUrl, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
 import { CourseCard, Empty, ErrorBox, Field, KpiCard, Loading, Modal, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag, WeekView } from '../components';
+import { AssignmentAttachments } from '../AssignmentAttachments';
 import { useAction, useAsync } from '../hooks';
 import {
   asArray,
@@ -1261,6 +1262,8 @@ export function AssignmentPage() {
         <h2>Instructions</h2>
         <p>{assignment.instructions || 'No instructions provided.'}</p>
       </section>
+
+      <AssignmentAttachments assignmentId={assignment.id} attachments={assignment.attachments} />
 
       {submission && (
         <section className="card card-body section-gap">

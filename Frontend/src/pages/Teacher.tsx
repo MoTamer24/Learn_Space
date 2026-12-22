@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { del, downloadFile, get, post, put, upload, type Dto } from '../api';
+import { del, downloadFile, fetchObjectUrl, get, post, put, upload, type Dto } from '../api';
+import { AssignmentAttachments } from '../AssignmentAttachments';
 import { useAuth } from '../auth';
 import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, KpiCard, ListControls, Loading, Notice, PageHeader, StatusTag, WeekView, sortAndFilterItems } from '../components';
 import { useAction, useAsync } from '../hooks';
@@ -584,311 +585,291 @@ function TopicManager({ courseId, topics, reload }: { courseId: string; topics: 
 
 function LectureManager({ courseId, lectures, reload }: { courseId: string; lectures: Dto[]; reload: () => void }) {
   const action = useAction();
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [sortOrder, setSortOrder] = useState(lectures.length + 1);
-  const [scheduledAt, setScheduledAt] = useState('');
-  const [status, setStatus] = useState('Draft');
-  const [videoFiles, setVideoFiles] = useState<Record<string, File | null>>({});
-  const [linkTitle, setLinkTitle] = useState<Record<string, string>>({});
-  const [linkUrl, setLinkUrl] = useState<Record<string, string>>({});
-  const [resourceTitle, setResourceTitle] = useState<Record<string, string>>({});
-  const [resourceFile, setResourceFile] = useState<Record<string, File | null>>({});
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sort, setSort] = useState('newest');
   const visibleLectures = sortAndFilterItems(lectures, search, statusFilter, sort, 'scheduledAt');
-
-  const reset = () => {
-    setEditingId(null);
-    setTitle('');
-    setDescription('');
-    setSortOrder(lectures.length + 1);
-    setScheduledAt('');
-    setStatus('Draft');
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void action.run(async () => {
-      const payload = { title: title.trim(), description, sortOrder, scheduledAt: fromDateTimeInput(scheduledAt), status };
-      if (editingId) await put(`/courses/${courseId}/lectures/${editingId}`, payload);
-      else await post(`/courses/${courseId}/lectures`, payload);
-      reset();
-      reload();
-    }, editingId ? 'Lecture updated.' : 'Lecture added.');
-  };
-
   return (
     <section className="card card-body" aria-labelledby="lectures-heading">
-      <h2 id="lectures-heading">Lectures</h2>
-      <p className="muted">Upload the personal lecture video, then add PDF files or external resource links.</p>
+      <div className="section-heading">
+        <div>
+          <h2 id="lectures-heading">Lectures</h2>
+          <p className="muted">Open a lecture to manage its video and resources.</p>
+        </div>
+        <Link className="btn" to={`/teacher/courses/${courseId}/lectures/new`}>+ Add lecture</Link>
+      </div>
       <Notice error={action.error} notice={action.notice} />
       <ListControls search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} statuses={[['Published', 'Published'], ['Draft', 'Draft']]} sort={sort} onSort={setSort} placeholder="Search lectures" />
-      <div className="stack">
+      <div className="course-item-list">
         {visibleLectures.map((lecture) => (
-          <article key={lecture.id} className="course-content-item">
-            <p className="tag-row">
-              <StatusTag status={lecture.status} />
-              {lecture.videoStatus && <StatusTag status={lecture.videoStatus} />}
-              {lecture.scheduledAt && <span className="muted small">{formatDateTime(lecture.scheduledAt)}</span>}
-            </p>
-            <h3>{lecture.title}</h3>
-            {lecture.description && <p className="muted">{lecture.description}</p>}
-            <p className="muted small">
-              {lecture.hasVideo || lecture.videoFileName ? `Video: ${lecture.videoFileName ?? 'uploaded'}` : 'No video uploaded yet.'}
-            </p>
-            <div className="form-actions">
-              <Link className="btn btn-outline btn-small" to={`/courses/${courseId}/lectures/${lecture.id}`}>
-                Preview
-              </Link>
-              <button
-                type="button"
-                className="btn btn-outline btn-small"
-                onClick={() => {
-                  setEditingId(lecture.id);
-                  setTitle(lecture.title ?? '');
-                  setDescription(lecture.description ?? '');
-                  setSortOrder(lecture.sortOrder ?? 1);
-                  setScheduledAt(toDateTimeInput(lecture.scheduledAt));
-                  setStatus(lecture.status ?? 'Draft');
-                }}
-              >
-                Edit
-              </button>
-              <ConfirmButton
-                confirmText={`Delete lecture "${lecture.title}"?`}
-                onConfirm={() =>
-                  void action.run(async () => {
-                    await del(`/courses/${courseId}/lectures/${lecture.id}`);
-                    reload();
-                  }, 'Lecture deleted.')
-                }
-              >
-                Delete
-              </ConfirmButton>
-            </div>
-
-            <form
-              className="inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const file = videoFiles[lecture.id];
-                if (!file) return;
-                void action.run(async () => {
-                  const form = new FormData();
-                  form.append('file', file);
-                  await upload(`/courses/${courseId}/lectures/${lecture.id}/video`, form);
-                  setVideoFiles((prev) => ({ ...prev, [lecture.id]: null }));
-                  reload();
-                }, 'Video uploaded.');
-              }}
+          <article key={lecture.id} className="course-content-item lecture-list-item">
+            <Link className="lecture-list-main" to={`/teacher/courses/${courseId}/lectures/${lecture.id}`}>
+              <strong>{lecture.title}</strong>
+              <span className="muted small">
+                {lecture.scheduledAt ? formatDateTime(lecture.scheduledAt) : 'No date set'}
+                {lecture.hasVideo || lecture.videoFileName ? ' · Video uploaded' : ' · No video yet'}
+              </span>
+            </Link>
+            <StatusTag status={lecture.status} />
+            <ConfirmButton
+              confirmText={`Delete lecture "${lecture.title}"?`}
+              onConfirm={() => void action.run(async () => { await del(`/courses/${courseId}/lectures/${lecture.id}`); reload(); }, 'Lecture deleted.')}
             >
-              <Field label="Lecture video">
-                <input type="file" accept="video/*" onChange={(e) => setVideoFiles((prev) => ({ ...prev, [lecture.id]: e.target.files?.[0] ?? null }))} />
-              </Field>
-              <button type="submit" className="btn btn-small" disabled={action.busy || !videoFiles[lecture.id]}>
-                Upload video
-              </button>
-            </form>
-
-            <div className="stack">
-              <h4>Resources</h4>
-              {asArray(lecture.resources).map((resource) => (
-                <div key={resource.id} className="resource-row">
-                  <span>
-                    <strong>{resource.title}</strong>{' '}
-                    <span className="muted small">{resource.url ?? resource.fileName ?? resource.type}</span>
-                  </span>
-                  <ConfirmButton
-                    confirmText={`Remove resource "${resource.title}"?`}
-                    onConfirm={() =>
-                      void action.run(async () => {
-                        await del(`/courses/${courseId}/lectures/${lecture.id}/resources/${resource.id}`);
-                        reload();
-                      }, 'Resource removed.')
-                    }
-                  >
-                    Remove
-                  </ConfirmButton>
-                </div>
-              ))}
-              {!asArray(lecture.resources).length && <p className="muted small">No resources yet.</p>}
-              <form
-                className="inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void action.run(async () => {
-                    await post(`/courses/${courseId}/lectures/${lecture.id}/resources/link`, {
-                      title: linkTitle[lecture.id]?.trim(),
-                      url: linkUrl[lecture.id]?.trim(),
-                      sortOrder: asArray(lecture.resources).length + 1,
-                    });
-                    setLinkTitle((prev) => ({ ...prev, [lecture.id]: '' }));
-                    setLinkUrl((prev) => ({ ...prev, [lecture.id]: '' }));
-                    reload();
-                  }, 'Link resource added.');
-                }}
-              >
-                <Field label="Link title">
-                  <input required value={linkTitle[lecture.id] ?? ''} onChange={(e) => setLinkTitle((prev) => ({ ...prev, [lecture.id]: e.target.value }))} />
-                </Field>
-                <Field label="External URL">
-                  <input type="url" required placeholder="https://…" value={linkUrl[lecture.id] ?? ''} onChange={(e) => setLinkUrl((prev) => ({ ...prev, [lecture.id]: e.target.value }))} />
-                </Field>
-                <button type="submit" className="btn btn-outline btn-small" disabled={action.busy}>
-                  Add link
-                </button>
-              </form>
-              <form
-                className="inline-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const file = resourceFile[lecture.id];
-                  if (!file) return;
-                  void action.run(async () => {
-                    const form = new FormData();
-                    form.append('title', resourceTitle[lecture.id]?.trim() || file.name);
-                    form.append('file', file);
-                    form.append('sortOrder', String(asArray(lecture.resources).length + 1));
-                    await upload(`/courses/${courseId}/lectures/${lecture.id}/resources/file`, form);
-                    setResourceFile((prev) => ({ ...prev, [lecture.id]: null }));
-                    setResourceTitle((prev) => ({ ...prev, [lecture.id]: '' }));
-                    reload();
-                  }, 'File resource added.');
-                }}
-              >
-                <Field label="File title">
-                  <input value={resourceTitle[lecture.id] ?? ''} onChange={(e) => setResourceTitle((prev) => ({ ...prev, [lecture.id]: e.target.value }))} placeholder="Lecture notes" />
-                </Field>
-                <Field label="PDF / file">
-                  <input type="file" onChange={(e) => setResourceFile((prev) => ({ ...prev, [lecture.id]: e.target.files?.[0] ?? null }))} />
-                </Field>
-                <button type="submit" className="btn btn-outline btn-small" disabled={action.busy || !resourceFile[lecture.id]}>
-                  Upload file
-                </button>
-              </form>
-            </div>
+              Delete
+            </ConfirmButton>
           </article>
         ))}
         {!visibleLectures.length && <p className="muted">{lectures.length ? 'No lectures match these filters.' : 'No lectures yet.'}</p>}
       </div>
+    </section>
+  );
+}
 
-      <form id="add-lecture-form" onSubmit={submit} className="form-stack section-gap">
-        <h3>{editingId ? 'Edit lecture' : 'Add lecture'}</h3>
-        <Field label="Lecture title">
-          <input required value={title} onChange={(e) => setTitle(e.target.value)} />
-        </Field>
-        <Field label="Description" hint="What students will learn and who the course is for.">
-          <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
-        </Field>
+export function LectureFormPage() {
+  const { courseId } = useParams();
+  const navigate = useNavigate();
+  const action = useAction();
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [sortOrder, setSortOrder] = useState(1);
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [status, setStatus] = useState('Draft');
+  const course = useAsync(() => get<Dto>(`/courses/${courseId}`), [courseId]);
+  return (
+    <section className="page-narrow">
+      <PageHeader backTo={`/teacher/courses/${courseId}/manage`} backLabel="Back to course"
+        eyebrow={course.data?.title ? `${course.data.title} · Lecture` : 'Lecture'}
+        title="Add lecture"
+        description="Create the lecture first, then add its video and resources on the next page." />
+      <Notice error={action.error} notice={action.notice} />
+      <form className="card card-body form-stack" onSubmit={(e) => {
+        e.preventDefault();
+        void action.run(async () => {
+          const created = await post<Dto>(`/courses/${courseId}/lectures`, {
+            title: title.trim(), description, sortOrder,
+            scheduledAt: fromDateTimeInput(scheduledAt), status,
+          });
+          navigate(`/teacher/courses/${courseId}/lectures/${created.id}`);
+        });
+      }}>
+        <Field label="Lecture title"><input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field label="Description"><textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         <div className="form-grid">
-          <Field label="Order">
-            <input type="number" min={1} value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} />
-          </Field>
-          <Field label="Date and time">
-            <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
-          </Field>
+          <Field label="Order"><input type="number" min={1} value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} /></Field>
+          <Field label="Date and time"><input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} /></Field>
           <Field label="Status">
             <select value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="Draft">Draft</option>
-              <option value="Published">Published</option>
+              <option value="Draft">Draft</option><option value="Published">Published</option>
             </select>
           </Field>
         </div>
         <div className="form-actions">
-          {editingId && (
-            <button type="button" className="btn btn-outline" onClick={reset}>
-              Cancel edit
-            </button>
-          )}
-          <button type="submit" className="btn" disabled={action.busy}>
-            {editingId ? 'Save lecture' : 'Add lecture'}
-          </button>
+          <button type="submit" className="btn" disabled={action.busy}>{action.busy ? 'Creating…' : 'Create lecture'}</button>
+          <Link className="btn btn-outline" to={`/teacher/courses/${courseId}/manage`}>Cancel</Link>
         </div>
       </form>
     </section>
   );
 }
 
+export function LectureManagePage() {
+  const { courseId, lectureId } = useParams();
+  const action = useAction();
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [sortOrder, setSortOrder] = useState(1);
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [status, setStatus] = useState('Draft');
+  const [hydrated, setHydrated] = useState(false);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [linkTitle, setLinkTitle] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [resourceTitle, setResourceTitle] = useState('');
+  const [resourceFile, setResourceFile] = useState<File | null>(null);
+
+  const detail = useAsync(async () => {
+    const [course, lectures] = await Promise.all([
+      get<Dto>(`/courses/${courseId}`),
+      get<Dto[]>(`/courses/${courseId}/lectures`).then(asArray),
+    ]);
+    return { course, lecture: lectures.find((l) => String(l.id) === String(lectureId)) ?? null };
+  }, [courseId, lectureId]);
+  const lecture = detail.data?.lecture;
+
+  useEffect(() => {
+    if (!lecture || hydrated) return;
+    setTitle(lecture.title ?? '');
+    setDescription(lecture.description ?? '');
+    setSortOrder(lecture.sortOrder ?? 1);
+    setScheduledAt(toDateTimeInput(lecture.scheduledAt));
+    setStatus(lecture.status ?? 'Draft');
+    setHydrated(true);
+  }, [lecture, hydrated]);
+
+  const hasVideo = Boolean(lecture && (lecture.videoStatus === 'Ready' || lecture.hasVideo || lecture.videoFileName));
+  useEffect(() => {
+    if (!hasVideo) return;
+    let revoked = false;
+    let url: string | null = null;
+    fetchObjectUrl(`/courses/${courseId}/lectures/${lectureId}/video`)
+      .then((value) => { if (!revoked) { url = value; setVideoUrl(value); } })
+      .catch(() => undefined);
+    return () => { revoked = true; if (url) URL.revokeObjectURL(url); };
+  }, [courseId, lectureId, hasVideo]);
+
+  if (detail.loading) return <Loading label="Loading lecture…" />;
+  if (detail.error) return <ErrorBox message={detail.error} onRetry={detail.reload} />;
+  if (!lecture) return <Empty title="Lecture not found"><Link className="btn" to={`/teacher/courses/${courseId}/manage`}>Back to course</Link></Empty>;
+  const resources = asArray(lecture.resources);
+
+  return (
+    <section>
+      <PageHeader backTo={`/teacher/courses/${courseId}/manage`} backLabel="Back to course"
+        eyebrow={`${detail.data?.course?.title ?? 'Course'} · Lecture`}
+        title={lecture.title}
+        description={lecture.scheduledAt ? formatDateTime(lecture.scheduledAt) : 'No date set'}
+        actions={<><StatusTag status={lecture.status} /><Link className="btn btn-outline" to={`/courses/${courseId}/lectures/${lecture.id}`}>Preview as student</Link></>} />
+      <Notice error={action.error} notice={action.notice} />
+
+      <form className="card card-body form-stack" onSubmit={(e) => {
+        e.preventDefault();
+        void action.run(async () => {
+          await put(`/courses/${courseId}/lectures/${lecture.id}`, {
+            title: title.trim(), description, sortOrder,
+            scheduledAt: fromDateTimeInput(scheduledAt), status,
+          });
+          detail.reload();
+        }, 'Lecture updated.');
+      }}>
+        <h2>Lecture details</h2>
+        <Field label="Lecture title"><input required value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field label="Description"><textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <div className="form-grid">
+          <Field label="Order"><input type="number" min={1} value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} /></Field>
+          <Field label="Date and time"><input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} /></Field>
+          <Field label="Status">
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="Draft">Draft</option><option value="Published">Published</option>
+            </select>
+          </Field>
+        </div>
+        <div className="form-actions"><button type="submit" className="btn" disabled={action.busy}>Save lecture</button></div>
+      </form>
+
+      <section className="card card-body section-gap" aria-labelledby="lecture-video-heading">
+        <h2 id="lecture-video-heading">Lecture video</h2>
+        <p className="muted">{hasVideo ? `Video: ${lecture.videoFileName ?? 'uploaded'}` : 'No video uploaded yet.'}</p>
+        {videoUrl && <video className="lecture-video" controls src={videoUrl} />}
+        <form className="inline-form" onSubmit={(e) => {
+          e.preventDefault();
+          if (!videoFile) return;
+          void action.run(async () => {
+            const form = new FormData();
+            form.append('file', videoFile);
+            await upload(`/courses/${courseId}/lectures/${lecture.id}/video`, form);
+            setVideoFile(null);
+            detail.reload();
+          }, 'Video uploaded.');
+        }}>
+          <Field label={hasVideo ? 'Replace video' : 'Lecture video'}>
+            <input type="file" accept="video/*" onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)} />
+          </Field>
+          <button type="submit" className="btn btn-small" disabled={action.busy || !videoFile}>Upload video</button>
+        </form>
+      </section>
+
+      <section className="card card-body section-gap" aria-labelledby="lecture-resources-heading">
+        <h2 id="lecture-resources-heading">Resources</h2>
+        <div className="stack">
+          {resources.map((resource) => (
+            <div key={resource.id} className="resource-row">
+              <span><strong>{resource.title}</strong>{' '}<span className="muted small">{resource.url ?? resource.fileName ?? resource.type}</span></span>
+              <span className="form-actions">
+                {resource.url
+                  ? <a className="btn btn-outline btn-small" href={resource.url} target="_blank" rel="noreferrer">Open</a>
+                  : <button type="button" className="btn btn-outline btn-small" disabled={action.busy}
+                      onClick={() => void action.run(() => downloadFile(`/courses/${courseId}/lectures/${lecture.id}/resources/${resource.id}/download`, resource.fileName ?? resource.title ?? 'resource'))}>
+                      Download
+                    </button>}
+                <ConfirmButton confirmText={`Remove resource "${resource.title}"?`}
+                  onConfirm={() => void action.run(async () => {
+                    await del(`/courses/${courseId}/lectures/${lecture.id}/resources/${resource.id}`);
+                    detail.reload();
+                  }, 'Resource removed.')}>
+                  Remove
+                </ConfirmButton>
+              </span>
+            </div>
+          ))}
+          {!resources.length && <p className="muted">No resources yet.</p>}
+        </div>
+        <form className="inline-form section-gap" onSubmit={(e) => {
+          e.preventDefault();
+          void action.run(async () => {
+            await post(`/courses/${courseId}/lectures/${lecture.id}/resources/link`, {
+              title: linkTitle.trim(), url: linkUrl.trim(), sortOrder: resources.length + 1,
+            });
+            setLinkTitle(''); setLinkUrl(''); detail.reload();
+          }, 'Link resource added.');
+        }}>
+          <Field label="Link title"><input required value={linkTitle} onChange={(e) => setLinkTitle(e.target.value)} /></Field>
+          <Field label="External URL"><input type="url" required placeholder="https://…" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} /></Field>
+          <button type="submit" className="btn btn-outline btn-small" disabled={action.busy}>Add link</button>
+        </form>
+        <form className="inline-form" onSubmit={(e) => {
+          e.preventDefault();
+          if (!resourceFile) return;
+          void action.run(async () => {
+            const form = new FormData();
+            form.append('title', resourceTitle.trim() || resourceFile.name);
+            form.append('file', resourceFile);
+            form.append('sortOrder', String(resources.length + 1));
+            await upload(`/courses/${courseId}/lectures/${lecture.id}/resources/file`, form);
+            setResourceFile(null); setResourceTitle(''); detail.reload();
+          }, 'File resource added.');
+        }}>
+          <Field label="File title"><input value={resourceTitle} onChange={(e) => setResourceTitle(e.target.value)} placeholder="Lecture notes" /></Field>
+          <Field label="PDF / file"><input type="file" onChange={(e) => setResourceFile(e.target.files?.[0] ?? null)} /></Field>
+          <button type="submit" className="btn btn-outline btn-small" disabled={action.busy || !resourceFile}>Upload file</button>
+        </form>
+      </section>
+    </section>
+  );
+}
+
+
 function AssignmentManager({ courseId, assignments, reload }: { courseId: string; assignments: Dto[]; reload: () => void }) {
   const action = useAction();
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [title, setTitle] = useState('');
-  const [instructions, setInstructions] = useState('');
-  const [dueAt, setDueAt] = useState('');
-  const [maxPoints, setMaxPoints] = useState(10);
-  const [status, setStatus] = useState('Draft');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sort, setSort] = useState('newest');
   const visibleAssignments = sortAndFilterItems(assignments, search, statusFilter, sort, 'dueAt');
-
-  const reset = () => {
-    setEditingId(null);
-    setTitle('');
-    setInstructions('');
-    setDueAt('');
-    setMaxPoints(10);
-    setStatus('Draft');
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void action.run(async () => {
-      const payload = { title: title.trim(), instructions, dueAt: fromDateTimeInput(dueAt), maxPoints, status };
-      if (editingId) await put(`/assignments/${editingId}`, payload);
-      else await post(`/courses/${courseId}/assignments`, payload);
-      reset();
-      reload();
-    }, editingId ? 'Assignment updated.' : 'Assignment added.');
-  };
-
   return (
     <section className="card card-body" aria-labelledby="assignments-heading">
-      <h2 id="assignments-heading">Assignments</h2>
+      <div className="section-heading">
+        <div>
+          <h2 id="assignments-heading">Assignments</h2>
+          <p className="muted">Existing assignments. Adding and editing happen on their own pages.</p>
+        </div>
+        <Link className="btn" to={`/teacher/courses/${courseId}/assignments/new`}>+ Add assignment</Link>
+      </div>
       <Notice error={action.error} notice={action.notice} />
       <ListControls search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} statuses={[['Published', 'Published'], ['Draft', 'Draft']]} sort={sort} onSort={setSort} placeholder="Search assignments" />
       <div className="course-item-list">
         {visibleAssignments.map((assignment) => (
           <article key={assignment.id} className="course-content-item">
-            <p className="tag-row">
-              <span className="tag tag-blue">Assignment</span>
-              <StatusTag status={assignment.status} />
-            </p>
+            <p className="tag-row"><span className="tag tag-blue">Assignment</span><StatusTag status={assignment.status} /></p>
             <h3>{assignment.title}</h3>
             <p className="muted">
-              {assignment.dueAt ? `Due ${formatDateTime(assignment.dueAt)} · ` : ''}
-              {assignment.maxPoints} points
+              {assignment.dueAt ? `Due ${formatDateTime(assignment.dueAt)} · ` : ''}{assignment.maxPoints} points
+              {asArray(assignment.attachments).length ? ` · ${asArray(assignment.attachments).length} attachment(s)` : ''}
             </p>
             <div className="form-actions">
-              <button
-                type="button"
-                className="btn btn-outline btn-small"
-                onClick={() => {
-                  setEditingId(assignment.id);
-                  setTitle(assignment.title ?? '');
-                  setInstructions(assignment.instructions ?? '');
-                  setDueAt(toDateTimeInput(assignment.dueAt));
-                  setMaxPoints(assignment.maxPoints ?? 10);
-                  setStatus(assignment.status ?? 'Draft');
-                }}
-              >
-                Edit
-              </button>
-              <Link className="btn btn-outline btn-small" to={`/teacher/assignments/${assignment.id}`}>
-                Submissions
-              </Link>
-              <ConfirmButton
-                confirmText={`Delete assignment "${assignment.title}"?`}
-                onConfirm={() =>
-                  void action.run(async () => {
-                    await del(`/assignments/${assignment.id}`);
-                    reload();
-                  }, 'Assignment deleted.')
-                }
-              >
+              <Link className="btn btn-outline btn-small" to={`/teacher/courses/${courseId}/assignments/${assignment.id}/edit`}>Edit</Link>
+              <Link className="btn btn-outline btn-small" to={`/teacher/assignments/${assignment.id}`}>Submissions</Link>
+              <ConfirmButton confirmText={`Delete assignment "${assignment.title}"?`}
+                onConfirm={() => void action.run(async () => { await del(`/assignments/${assignment.id}`); reload(); }, 'Assignment deleted.')}>
                 Delete
               </ConfirmButton>
             </div>
@@ -896,42 +877,102 @@ function AssignmentManager({ courseId, assignments, reload }: { courseId: string
         ))}
         {!visibleAssignments.length && <p className="muted">{assignments.length ? 'No assignments match these filters.' : 'No assignments yet.'}</p>}
       </div>
-      <form id="add-assignment-form" onSubmit={submit} className="form-stack section-gap">
-        <h3>{editingId ? 'Edit assignment' : 'Add assignment'}</h3>
-        <Field label="Title">
-          <input required value={title} onChange={(e) => setTitle(e.target.value)} />
-        </Field>
-        <Field label="Instructions">
-          <textarea rows={3} required value={instructions} onChange={(e) => setInstructions(e.target.value)} />
-        </Field>
-        <div className="form-grid">
-          <Field label="Due date">
-            <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
-          </Field>
-          <Field label="Max points">
-            <input type="number" min={1} value={maxPoints} onChange={(e) => setMaxPoints(Number(e.target.value))} />
-          </Field>
-          <Field label="Status">
-            <select value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="Draft">Draft</option>
-              <option value="Published">Published</option>
-            </select>
-          </Field>
-        </div>
-        <div className="form-actions">
-          {editingId && (
-            <button type="button" className="btn btn-outline" onClick={reset}>
-              Cancel edit
-            </button>
-          )}
-          <button type="submit" className="btn" disabled={action.busy}>
-            {editingId ? 'Save assignment' : 'Add assignment'}
-          </button>
-        </div>
-      </form>
     </section>
   );
 }
+
+export function AssignmentFormPage() {
+  const { courseId, assignmentId } = useParams();
+  const navigate = useNavigate();
+  const action = useAction();
+  const editing = Boolean(assignmentId);
+  const [title, setTitle] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [dueAt, setDueAt] = useState('');
+  const [maxPoints, setMaxPoints] = useState(10);
+  const [status, setStatus] = useState('Draft');
+  const [staged, setStaged] = useState<File[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  const detail = useAsync(async () => {
+    const [course, assignments] = await Promise.all([
+      get<Dto>(`/courses/${courseId}`),
+      editing ? get<Dto[]>(`/courses/${courseId}/assignments`).then(asArray) : Promise.resolve([] as Dto[]),
+    ]);
+    return { course, assignment: assignments.find((a) => String(a.id) === String(assignmentId)) ?? null };
+  }, [courseId, assignmentId, editing]);
+  const existing = detail.data?.assignment;
+
+  useEffect(() => {
+    if (!existing || hydrated) return;
+    setTitle(existing.title ?? '');
+    setInstructions(existing.instructions ?? '');
+    setDueAt(toDateTimeInput(existing.dueAt));
+    setMaxPoints(existing.maxPoints ?? 10);
+    setStatus(existing.status ?? 'Draft');
+    setHydrated(true);
+  }, [existing, hydrated]);
+
+  if (detail.loading) return <Loading label="Loading assignment…" />;
+  if (detail.error) return <ErrorBox message={detail.error} onRetry={detail.reload} />;
+  if (editing && !existing) return <Empty title="Assignment not found"><Link className="btn" to={`/teacher/courses/${courseId}/manage`}>Back to course</Link></Empty>;
+
+  return (
+    <section className="page-narrow">
+      <PageHeader backTo={`/teacher/courses/${courseId}/manage`} backLabel="Back to course"
+        eyebrow={detail.data?.course?.title ? `${detail.data.course.title} · Assignment` : 'Assignment'}
+        title={editing ? 'Edit assignment' : 'Add assignment'}
+        description="Attach starter files or images for students below." />
+      <Notice error={action.error} notice={action.notice} />
+      <form className="card card-body form-stack" onSubmit={(e) => {
+        e.preventDefault();
+        void action.run(async () => {
+          const payload = { title: title.trim(), instructions, dueAt: fromDateTimeInput(dueAt), maxPoints, status };
+          let id = assignmentId;
+          if (editing) await put(`/assignments/${assignmentId}`, payload);
+          else {
+            const created = await post<Dto>(`/courses/${courseId}/assignments`, payload);
+            id = created.id;
+          }
+          for (const file of staged) {
+            const form = new FormData();
+            form.append('file', file);
+            form.append('title', file.name);
+            await upload(`/assignments/${id}/attachments`, form);
+          }
+          navigate(editing ? `/teacher/assignments/${id}` : `/teacher/courses/${courseId}/assignments/${id}/edit`);
+        }, editing ? 'Assignment updated.' : 'Assignment added.');
+      }}>
+        <Field label="Title"><input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field label="Instructions"><textarea rows={4} required value={instructions} onChange={(e) => setInstructions(e.target.value)} /></Field>
+        <div className="form-grid">
+          <Field label="Due date"><input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} /></Field>
+          <Field label="Max points"><input type="number" min={1} value={maxPoints} onChange={(e) => setMaxPoints(Number(e.target.value))} /></Field>
+          <Field label="Status">
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="Draft">Draft</option><option value="Published">Published</option>
+            </select>
+          </Field>
+        </div>
+        <Field label={editing ? 'Add more attachments (files/images)' : 'Attachments (files/images)'}
+          hint="Uploaded when you save. Students can preview and download them.">
+          <input type="file" multiple onChange={(e) => setStaged(Array.from(e.target.files ?? []))} />
+        </Field>
+        {staged.length > 0 && <p className="muted small">{staged.map((f) => f.name).join(', ')}</p>}
+        <div className="form-actions">
+          <button type="submit" className="btn" disabled={action.busy}>
+            {action.busy ? 'Saving…' : editing ? 'Save assignment' : 'Add assignment'}
+          </button>
+          <Link className="btn btn-outline" to={`/teacher/courses/${courseId}/manage`}>Cancel</Link>
+        </div>
+      </form>
+      {editing && existing && (
+        <AssignmentAttachments assignmentId={existing.id} attachments={existing.attachments} canEdit reload={detail.reload} />
+      )}
+    </section>
+  );
+}
+
 
 type ManageTab = 'overview' | 'lectures' | 'quizzes' | 'assignments' | 'groups' | 'topics';
 
@@ -957,30 +998,16 @@ export function ManageCoursePage({ initialTab = 'overview' }: { initialTab?: Man
     return { course, groups: groups.length ? groups : asArray(course.groups), topics, lectures, quizzes, assignments };
   }, [courseIdValue]);
 
-  useEffect(() => {
-    if (initialTab === 'lectures' || initialTab === 'assignments') {
-      const timer = setTimeout(() => {
-        document.getElementById(initialTab === 'lectures' ? 'add-lecture-form' : 'add-assignment-form')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 350);
-      return () => clearTimeout(timer);
-    }
-  }, [initialTab, detail.loading]);
-
   if (detail.loading) return <Loading label="Loading course management…" />;
   if (detail.error || !detail.data) return <ErrorBox message={detail.error ?? 'Course not found.'} onRetry={detail.reload} />;
   const { course, groups, topics, lectures, quizzes, assignments } = detail.data;
   const published = String(course.status ?? '').toLowerCase() === 'published';
   const visibleQuizzes = sortAndFilterItems(quizzes, quizSearch, quizStatus, quizSort, 'dueAt');
-  const goAdd = (next: ManageTab, formId?: string) => {
-    setTab(next);
-    if (formId) setTimeout(() => document.getElementById(formId)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-  };
   const addActions = (
     <>
-      <button type="button" className="btn" onClick={() => goAdd('lectures', 'add-lecture-form')}>+ Add lecture</button>
+      <Link className="btn" to={`/teacher/courses/${courseIdValue}/lectures/new`}>+ Add lecture</Link>
       <Link className="btn" to={`/teacher/courses/${courseIdValue}/quizzes/new`}>+ Add quiz</Link>
-      <button type="button" className="btn" onClick={() => goAdd('assignments', 'add-assignment-form')}>+ Add assignment</button>
+      <Link className="btn" to={`/teacher/courses/${courseIdValue}/assignments/new`}>+ Add assignment</Link>
     </>
   );
 

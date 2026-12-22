@@ -26,7 +26,8 @@ public record ConversationDto(
     string LastMessage, DateTime LastMessageAt, int UnreadCount);
 
 public record ConversationMessageDto(
-    Guid Id, Guid SenderUserId, string SenderName, string Body, DateTime CreatedAt, bool IsMine);
+    Guid Id, Guid SenderUserId, string SenderName, string Body, DateTime CreatedAt, bool IsMine,
+    string? ContextTitle = null, Guid? CourseId = null, Guid? QuizId = null, Guid? AssignmentId = null);
 
 public record ConversationDetailDto(ConversationDto Conversation, List<ConversationMessageDto> Messages);
 
@@ -36,9 +37,10 @@ public class ChatService(AppDbContext db, EnrollmentService access)
         Guid teacherId, Guid studentId, Guid courseId, Guid? quizId, Guid? assignmentId,
         string contextTitle, string message, bool senderIsTeacher, CancellationToken ct = default)
     {
-        var conversation = await db.Conversations.SingleOrDefaultAsync(c =>
-            c.TeacherUserId == teacherId && c.StudentUserId == studentId && c.CourseId == courseId
-            && c.QuizId == quizId && c.AssignmentId == assignmentId, ct);
+        // One chat per teacher-student pair; context travels on each message.
+        var conversation = await db.Conversations
+            .Where(c => c.TeacherUserId == teacherId && c.StudentUserId == studentId)
+            .OrderByDescending(c => c.LastMessageAt).FirstOrDefaultAsync(ct);
         if (conversation is null)
         {
             conversation = new Conversation
@@ -49,7 +51,12 @@ public class ChatService(AppDbContext db, EnrollmentService access)
             db.Conversations.Add(conversation);
             await db.SaveChangesAsync(ct);
         }
-        await AddMessageAsync(conversation, senderIsTeacher ? teacherId : studentId, message, ct);
+        conversation.CourseId = courseId;
+        conversation.QuizId = quizId;
+        conversation.AssignmentId = assignmentId;
+        conversation.ContextTitle = contextTitle;
+        await AddMessageAsync(conversation, senderIsTeacher ? teacherId : studentId, message, ct,
+            courseId, quizId, assignmentId, contextTitle);
         return conversation;
     }
 
@@ -58,6 +65,9 @@ public class ChatService(AppDbContext db, EnrollmentService access)
         var conversations = await db.Conversations.AsNoTracking()
             .Where(c => c.TeacherUserId == userId || c.StudentUserId == userId)
             .OrderByDescending(c => c.LastMessageAt).ToListAsync(ct);
+        conversations = conversations
+            .GroupBy(c => (c.TeacherUserId, c.StudentUserId))
+            .Select(g => g.First()).ToList();
         var result = new List<ConversationDto>();
         foreach (var conversation in conversations)
             result.Add(await ToDtoAsync(conversation, userId, ct));
@@ -83,7 +93,8 @@ public class ChatService(AppDbContext db, EnrollmentService access)
             await ToDtoAsync(conversation, userId, ct),
             messages.Select(m => new ConversationMessageDto(
                 m.Id, m.SenderUserId, names.GetValueOrDefault(m.SenderUserId, ""),
-                m.Body, m.CreatedAt, m.SenderUserId == userId)).ToList());
+                m.Body, m.CreatedAt, m.SenderUserId == userId,
+                m.ContextTitle, m.CourseId, m.QuizId, m.AssignmentId)).ToList());
     }
 
     public async Task<ConversationDetailDto> StartAsync(
@@ -128,13 +139,18 @@ public class ChatService(AppDbContext db, EnrollmentService access)
     }
 
     private async Task<ConversationMessage> AddMessageAsync(
-        Conversation conversation, Guid senderId, string body, CancellationToken ct)
+        Conversation conversation, Guid senderId, string body, CancellationToken ct,
+        Guid? courseId = null, Guid? quizId = null, Guid? assignmentId = null, string? contextTitle = null)
     {
         var message = new ConversationMessage
         {
             ConversationId = conversation.Id,
             SenderUserId = senderId,
             Body = body,
+            CourseId = courseId,
+            QuizId = quizId,
+            AssignmentId = assignmentId,
+            ContextTitle = contextTitle,
             ReadByTeacher = senderId == conversation.TeacherUserId,
             ReadByStudent = senderId == conversation.StudentUserId
         };

@@ -104,6 +104,27 @@ public class AssessmentsController(QuizService quizzes, AssignmentService assign
     public Task<SubmissionDto> GradeSubmission(Guid submissionId, GradeSubmissionRequest request, CancellationToken ct)
         => assignments.GradeAsync(User.GetUserId(), submissionId, request, ct);
 
+    [HttpPost("assignments/{assignmentId:guid}/attachments"), Authorize(Roles = AppRoles.Teacher), Consumes("multipart/form-data")]
+    public Task<AssignmentAttachmentDto> AddAssignmentAttachment(
+        Guid assignmentId, [FromForm] string? title, IFormFile file, CancellationToken ct)
+        => assignments.AddAttachmentAsync(User.GetUserId(), assignmentId, title, file, ct);
+
+    [HttpDelete("assignments/{assignmentId:guid}/attachments/{attachmentId:guid}"), Authorize(Roles = AppRoles.Teacher)]
+    public async Task<IActionResult> DeleteAssignmentAttachment(
+        Guid assignmentId, Guid attachmentId, CancellationToken ct)
+    {
+        await assignments.DeleteAttachmentAsync(User.GetUserId(), assignmentId, attachmentId, ct);
+        return NoContent();
+    }
+
+    [HttpGet("assignment-attachments/{attachmentId:guid}/download")]
+    public async Task<IActionResult> DownloadAssignmentAttachment(Guid attachmentId, CancellationToken ct)
+    {
+        var (stream, contentType, fileName) =
+            await assignments.OpenAttachmentAsync(User.GetUserId(), attachmentId, ct);
+        return File(stream, contentType, fileName);
+    }
+
     [HttpGet("teacher/quizzes"), Authorize(Roles = AppRoles.Teacher)]
     public Task<List<TeacherQuizSummaryDto>> TeacherQuizzes(CancellationToken ct)
         => workspace.QuizzesAsync(User.GetUserId(), ct);

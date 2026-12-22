@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { downloadFile, fetchBlob, get, post, type Dto } from '../api';
+import { downloadFile, get, post, type Dto } from '../api';
+import { AssignmentAttachments } from '../AssignmentAttachments';
+import { FilePreview } from '../FilePreview';
 import { Empty, ErrorBox, Field, KpiCard, Loading, Meter, Modal, Notice, PageHeader, StatusTag } from '../components';
 import { useAction, useAsync } from '../hooks';
 import { asArray, dueLabel, errorMessage, formatDateTime, initials, plural } from '../utils';
@@ -387,7 +389,7 @@ export function TeacherAssignmentDetailPage() {
         eyebrow={assignment.courseTitle ? `${assignment.courseTitle} · Assignment` : 'Assignment'}
         title={assignment.title ?? 'Assignment'}
         description={`${dueLabel(assignment.dueAt).text} · Max score ${assignment.maxPoints ?? '—'}`}
-        actions={<StatusTag status={assignment.status} />}
+        actions={<><StatusTag status={assignment.status} />{assignment.courseId && <Link className="btn btn-outline" to={`/teacher/courses/${assignment.courseId}/assignments/${assignment.id}/edit`}>Edit assignment</Link>}</>}
       />
       {assignment.instructions && (
         <section className="panel-card"><h2>Instructions</h2><p>{assignment.instructions}</p></section>
@@ -398,6 +400,7 @@ export function TeacherAssignmentDetailPage() {
         <KpiCard label="Graded" value={num(data.gradedCount)} />
         <KpiCard label="Waiting to grade" value={waiting} tone={waiting ? 'amber' : 'green'} hint={waiting ? 'Open a submission to grade it' : 'All caught up'} />
       </section>
+      <AssignmentAttachments assignmentId={assignment.id} attachments={assignment.attachments} canEdit reload={state.reload} />
       <section className="panel-card section-gap" aria-labelledby="subs-heading">
         <div className="section-heading"><h2 id="subs-heading">Submissions</h2><span className="tag tag-gray">{plural(submissions.length, 'submission')}</span></div>
         {submissions.length ? (
@@ -425,73 +428,6 @@ export function TeacherAssignmentDetailPage() {
 }
 
 
-const TEXT_EXTENSIONS = new Set([
-  'txt', 'md', 'csv', 'json', 'xml', 'html', 'css', 'js', 'jsx', 'ts', 'tsx',
-  'cs', 'java', 'py', 'c', 'cpp', 'h', 'hpp', 'sql', 'sh', 'yml', 'yaml', 'log',
-]);
-
-function SubmissionPreview({ submission }: { submission: Dto }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const fileName = String(submission.fileName ?? 'submission');
-  const extension = fileName.split('.').pop()?.toLowerCase() ?? '';
-  const contentType = String(submission.contentType ?? '').toLowerCase();
-  const kind = extension === 'pdf' || contentType === 'application/pdf' ? 'pdf'
-    : contentType.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(extension) ? 'image'
-    : extension === 'docx' ? 'docx'
-    : contentType.startsWith('text/') || TEXT_EXTENSIONS.has(extension) ? 'text'
-    : 'unsupported';
-
-  useEffect(() => {
-    let cancelled = false;
-    let objectUrl: string | null = null;
-    setLoading(true);
-    setError(null);
-    setText(null);
-    setUrl(null);
-    if (kind === 'unsupported' || !submission.id) {
-      setLoading(false);
-      return;
-    }
-    fetchBlob(`/submissions/${submission.id}/download`)
-      .then(async (blob) => {
-        if (cancelled) return;
-        if (kind === 'pdf' || kind === 'image') {
-          objectUrl = URL.createObjectURL(blob);
-          setUrl(objectUrl);
-        } else if (kind === 'docx') {
-          const mammoth = await import('mammoth');
-          const result = await mammoth.extractRawText({ arrayBuffer: await blob.arrayBuffer() });
-          if (!cancelled) setText(result.value || 'This document contains no readable text.');
-        } else {
-          const value = await blob.text();
-          if (!cancelled) setText(value.slice(0, 200_000));
-        }
-      })
-      .catch((err) => { if (!cancelled) setError(errorMessage(err)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [submission.id, kind]);
-
-  if (loading) return <Loading label="Loading preview…" />;
-  if (error) return <ErrorBox message={`Preview could not be loaded. ${error}`} />;
-  if (kind === 'pdf' && url) return <iframe className="submission-preview-frame" src={url} title={`Preview of ${fileName}`} />;
-  if (kind === 'image' && url) return <img className="submission-preview-image" src={url} alt={`Submitted image ${fileName}`} />;
-  if ((kind === 'text' || kind === 'docx') && text !== null) {
-    return <pre className="submission-preview-text" aria-label={`Preview of ${fileName}`}>{text}</pre>;
-  }
-  return (
-    <div className="inline-empty">
-      <strong>Preview is not available for this file type.</strong>
-      <span>Download the file to open it on your device.</span>
-    </div>
-  );
-}
 
 export function TeacherSubmissionPage() {
   const { id, submissionId } = useParams();
@@ -545,7 +481,7 @@ export function TeacherSubmissionPage() {
           </button>
         </div>
         {submission.note && <p className="submission-answer"><strong>Student note:</strong> {submission.note}</p>}
-        <SubmissionPreview submission={submission} />
+        <FilePreview fileName={String(submission.fileName ?? 'submission')} contentType={submission.contentType} downloadPath={`/submissions/${submission.id}/download`} />
       </section>
       <form onSubmit={submit} className="card card-body form-stack section-gap">
         <h2>Grade</h2>

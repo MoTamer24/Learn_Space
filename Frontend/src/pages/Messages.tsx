@@ -41,7 +41,7 @@ export function ConversationList({ conversations }: { conversations: Dto[] }) {
                   <span className="tag tag-gray">Chat</span>
                 </span>
                 <small>
-                  {[conversation.courseTitle, conversation.contextTitle].filter(Boolean).join(' · ')}
+                  {conversation.courseTitle ?? 'Conversation'}
                   {conversation.lastMessageAt ? ` · ${formatDateTime(conversation.lastMessageAt)}` : ''}
                 </small>
                 {conversation.lastMessage && <span className="inbox-message">{conversation.lastMessage}</span>}
@@ -66,7 +66,7 @@ export function StudentInboxPage() {
       <PageHeader
         eyebrow="Messages"
         title="Inbox"
-        description={unread ? `${plural(unread, 'unread message')} from your teachers.` : 'Conversations with your teachers about quizzes and assignments.'}
+        description={unread ? `${plural(unread, 'unread message')} from your teachers.` : 'One chat per teacher — quiz and assignment questions all live here.'}
       />
       <ConversationList conversations={conversations} />
     </>
@@ -91,17 +91,17 @@ export function ChatPage() {
   if (state.error || !state.data) return <ErrorBox message={state.error ?? 'Conversation not found.'} onRetry={state.reload} />;
 
   const partner = conversationPartner(conversation, user?.role);
-  const contextHref = user?.role === 'Teacher'
-    ? conversation.quizId
-      ? `/teacher/quizzes/${conversation.quizId}`
-      : conversation.assignmentId
-        ? `/teacher/assignments/${conversation.assignmentId}`
-        : conversation.courseId ? `/teacher/courses/${conversation.courseId}/manage` : undefined
-    : conversation.quizId
-      ? `/quizzes/${conversation.quizId}`
-      : conversation.assignmentId && conversation.courseId
-        ? `/courses/${conversation.courseId}/assignments/${conversation.assignmentId}`
-        : conversation.courseId ? `/courses/${conversation.courseId}` : undefined;
+  const messageContextHref = (item: Dto): string | undefined => {
+    const courseId = item.courseId ?? conversation.courseId;
+    if (user?.role === 'Teacher') {
+      if (item.quizId) return `/teacher/quizzes/${item.quizId}`;
+      if (item.assignmentId) return `/teacher/assignments/${item.assignmentId}`;
+      return courseId ? `/teacher/courses/${courseId}/manage` : undefined;
+    }
+    if (item.quizId) return `/quizzes/${item.quizId}`;
+    if (item.assignmentId && courseId) return `/courses/${courseId}/assignments/${item.assignmentId}`;
+    return courseId ? `/courses/${courseId}` : undefined;
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -119,11 +119,10 @@ export function ChatPage() {
       <PageHeader
         backTo={user?.role === 'Teacher' ? '/teacher/inbox' : '/inbox'}
         backLabel="Back to inbox"
-        eyebrow={[conversation.courseTitle, conversation.contextTitle].filter(Boolean).join(' · ') || 'Conversation'}
+        eyebrow={conversation.courseTitle ?? 'Conversation'}
         title={partner}
-        description={contextHref ? undefined : 'Reply here — the other person will see it in their inbox.'}
-        actions={contextHref ? <Link className="btn btn-outline" to={contextHref}>Open context</Link> : undefined}
-      />
+        description="One chat per person — context chips show which quiz or assignment each message is about."
+              />
       <Notice error={action.error} notice={action.notice} />
       <section className="panel-card chat-panel" aria-label={`Conversation with ${partner}`}>
         <div className="chat-messages" aria-live="polite">
@@ -131,6 +130,13 @@ export function ChatPage() {
             <article key={item.id} className={`chat-row${item.isMine ? ' chat-row-mine' : ''}`}>
               {!item.isMine && <span className="mini-avatar" aria-hidden="true">{initials(item.senderName ?? partner)}</span>}
               <div className={`chat-bubble${item.isMine ? ' chat-bubble-mine' : ''}`}>
+                {item.contextTitle && (() => {
+                  const href = messageContextHref(item);
+                  const label = `About: ${item.contextTitle}`;
+                  return href
+                    ? <Link className="chat-context-chip" to={href}>{label}</Link>
+                    : <span className="chat-context-chip">{label}</span>;
+                })()}
                 <p>{item.body}</p>
                 <small>{item.isMine ? 'You' : item.senderName ?? partner}{item.createdAt ? ` · ${formatDateTime(item.createdAt)}` : ''}</small>
               </div>

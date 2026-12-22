@@ -161,8 +161,25 @@ public class ConversationMessage
     public Guid ConversationId { get; set; }
     public Guid SenderUserId { get; set; }
     public string Body { get; set; } = "";
+    public Guid? CourseId { get; set; }
+    public Guid? QuizId { get; set; }
+    public Guid? AssignmentId { get; set; }
+    public string? ContextTitle { get; set; }
     public bool ReadByTeacher { get; set; }
     public bool ReadByStudent { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class AssignmentAttachment
+{
+    public Guid Id { get; set; }
+    public Guid AssignmentId { get; set; }
+    public string Title { get; set; } = "";
+    public string StorageKey { get; set; } = "";
+    public string FileName { get; set; } = "";
+    public string ContentType { get; set; } = "application/octet-stream";
+    public long SizeBytes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

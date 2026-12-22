@@ -127,15 +127,21 @@ export function Modal({
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  // Keep the latest onClose in a ref: callers pass inline arrows that change
+  // on every render/keystroke, and the focus effect must run only on open —
+  // otherwise typing re-focuses the close (×) button after each letter.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
     const focusable = () => Array.from(panel?.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
     ) ?? []);
-    (focusable()[0] ?? panel)?.focus();
+    const initial = focusable().find((el) => !el.classList.contains('modal-close')) ?? focusable()[0] ?? panel;
+    initial?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
       if (e.key !== 'Tab') return;
       const items = focusable();
       if (!items.length) return;
@@ -151,7 +157,8 @@ export function Modal({
       document.body.style.overflow = '';
       previous?.focus?.();
     };
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={panelRef} className="modal-panel" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>

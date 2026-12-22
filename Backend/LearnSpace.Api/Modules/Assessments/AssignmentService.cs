@@ -159,6 +159,63 @@ public class AssignmentService(
         return await ToSubmissionDtoAsync(submission, ct);
     }
 
+    public async Task<AssignmentAttachmentDto> AddAttachmentAsync(
+        Guid teacherId, Guid assignmentId, string? title, IFormFile file, CancellationToken ct = default)
+    {
+        uploads.Validate(file, UploadKinds.Submission);
+        var assignment = await db.Assignments.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.Id == assignmentId, ct)
+            ?? throw AppException.NotFound("Assignment not found.");
+        await access.RequireOwnerAsync(teacherId, assignment.CourseId, ct);
+        await using var stream = file.OpenReadStream();
+        var key = await storage.SaveAsync(stream, file.FileName, ct);
+        var attachment = new AssignmentAttachment
+        {
+            AssignmentId = assignmentId,
+            Title = Input.Optional(title, 300),
+            StorageKey = key,
+            FileName = UploadValidator.CleanFileName(file.FileName),
+            ContentType = UploadValidator.ContentTypeFor(file.FileName),
+            SizeBytes = file.Length
+        };
+        if (attachment.Title.Length == 0) attachment.Title = attachment.FileName;
+        db.AssignmentAttachments.Add(attachment);
+        await db.SaveChangesAsync(ct);
+        return ToAttachmentDto(attachment);
+    }
+
+    public async Task DeleteAttachmentAsync(
+        Guid teacherId, Guid assignmentId, Guid attachmentId, CancellationToken ct = default)
+    {
+        var assignment = await db.Assignments.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.Id == assignmentId, ct)
+            ?? throw AppException.NotFound("Assignment not found.");
+        await access.RequireOwnerAsync(teacherId, assignment.CourseId, ct);
+        var attachment = await db.AssignmentAttachments
+            .SingleOrDefaultAsync(a => a.Id == attachmentId && a.AssignmentId == assignmentId, ct)
+            ?? throw AppException.NotFound("Attachment not found.");
+        db.AssignmentAttachments.Remove(attachment);
+        await db.SaveChangesAsync(ct);
+        await storage.TryDeleteAsync(attachment.StorageKey);
+    }
+
+    public async Task<(Stream Content, string ContentType, string FileName)> OpenAttachmentAsync(
+        Guid userId, Guid attachmentId, CancellationToken ct = default)
+    {
+        var attachment = await db.AssignmentAttachments.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.Id == attachmentId, ct)
+            ?? throw AppException.NotFound("Attachment not found.");
+        var assignment = await db.Assignments.AsNoTracking()
+            .SingleAsync(a => a.Id == attachment.AssignmentId, ct);
+        await access.RequireCanViewAsync(userId, assignment.CourseId, ct);
+        return (await storage.OpenReadAsync(attachment.StorageKey, ct),
+            attachment.ContentType, attachment.FileName);
+    }
+
+    private static AssignmentAttachmentDto ToAttachmentDto(AssignmentAttachment a)
+        => new(a.Id, a.AssignmentId, a.Title, a.FileName, a.ContentType, a.SizeBytes,
+            $"/api/assignment-attachments/{a.Id}/download", a.CreatedAt);
+
     private async Task<AssignmentSubmission> RequireSubmissionAsync(Guid submissionId, CancellationToken ct)
         => await db.AssignmentSubmissions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == submissionId, ct)
             ?? throw AppException.NotFound("Submission not found.");
@@ -191,6 +248,8 @@ public class AssignmentService(
             .Where(s => assignmentIds.Contains(s.AssignmentId))
             .GroupBy(s => s.AssignmentId).Select(g => new { AssignmentId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.AssignmentId, x => x.Count, ct);
+        var attachments = await db.AssignmentAttachments.AsNoTracking()
+            .Where(a => assignmentIds.Contains(a.AssignmentId)).OrderBy(a => a.CreatedAt).ToListAsync(ct);
         var mine = await db.AssignmentSubmissions.AsNoTracking()
             .Where(s => s.StudentUserId == userId && assignmentIds.Contains(s.AssignmentId))
             .ToDictionaryAsync(s => s.AssignmentId, ct);
@@ -205,7 +264,8 @@ public class AssignmentService(
                 assignment.Id, assignment.CourseId, courses.GetValueOrDefault(assignment.CourseId, ""),
                 assignment.Title, assignment.Instructions, assignment.DueAt, assignment.MaxPoints,
                 assignment.Status, counts.GetValueOrDefault(assignment.Id), mySubmission,
-                assignment.CreatedAt, assignment.UpdatedAt));
+                assignment.CreatedAt, assignment.UpdatedAt,
+                attachments.Where(a => a.AssignmentId == assignment.Id).Select(ToAttachmentDto).ToList()));
         }
         return result;
     }

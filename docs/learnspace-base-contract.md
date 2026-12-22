@@ -79,3 +79,8 @@ Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, dura
 - `GET /api/conversations`, `POST /api/conversations`, `GET /api/conversations/{id}` (marks read), `POST /api/conversations/{id}/messages`.
 - A student help note opens/reuses a conversation with the course teacher in that quiz/assignment context and posts the note as the first message; the teacher inbox item carries `conversationId`.
 - Assignment detail submissions are flat `SubmissionDto[]` including `groupName`.
+
+## Assignment attachments + single chat (2026-12-22)
+
+- Teacher assignment attachments: `POST /api/assignments/{id}/attachments` (multipart `file`, optional `title`), `DELETE /api/assignments/{id}/attachments/{attachmentId}`, `GET /api/assignment-attachments/{attachmentId}/download` (owner or enrolled student). `AssignmentDto.attachments` lists them for in-web preview with download fallback.
+- Chat is one conversation per teacher-student pair. Each message carries optional context (`contextTitle`, `courseId`, `quizId`, `assignmentId`) shown as a hint in the single chat.

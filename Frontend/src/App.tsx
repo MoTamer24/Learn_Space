@@ -18,7 +18,7 @@ import {
   TodoPage,
 } from './pages/Student';
 import { ChatPage, StudentInboxPage } from './pages/Messages';
-import { CourseFormPage, GradingPage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherCoursesPage, TeacherDashboard } from './pages/Teacher';
+import { AssignmentFormPage, CourseFormPage, GradingPage, LectureFormPage, LectureManagePage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherCoursesPage, TeacherDashboard } from './pages/Teacher';
 import {
   TeacherAssignmentDetailPage,
   TeacherAssignmentsPage,
@@ -86,8 +86,10 @@ export default function App() {
             <Route path="/teacher/courses/:id/manage" element={teacher(<ManageCoursePage />)} />
             <Route path="/teacher/courses/:id/students" element={teacher(<StudentsPage />)} />
             <Route path="/teacher/courses/:courseId/quizzes/new" element={teacher(<QuizBuilderPage />)} />
-            <Route path="/teacher/courses/:courseId/assignments/new" element={teacher(<ManageCoursePage initialTab="assignments" />)} />
-            <Route path="/teacher/courses/:courseId/lectures/new" element={teacher(<ManageCoursePage initialTab="lectures" />)} />
+            <Route path="/teacher/courses/:courseId/assignments/new" element={teacher(<AssignmentFormPage />)} />
+            <Route path="/teacher/courses/:courseId/assignments/:assignmentId/edit" element={teacher(<AssignmentFormPage />)} />
+            <Route path="/teacher/courses/:courseId/lectures/new" element={teacher(<LectureFormPage />)} />
+            <Route path="/teacher/courses/:courseId/lectures/:lectureId" element={teacher(<LectureManagePage />)} />
             <Route path="/teacher/quizzes/:id/edit" element={teacher(<QuizBuilderPage />)} />
             <Route path="/teacher/courses" element={teacher(<TeacherCoursesPage />)} />
             <Route path="/teacher/quizzes" element={teacher(<TeacherQuizzesPage />)} />

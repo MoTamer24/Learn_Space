@@ -152,6 +152,16 @@ public record SubmissionDto(
     string DownloadUrl,
     string? GroupName = null);
 
+public record AssignmentAttachmentDto(
+    Guid Id,
+    Guid AssignmentId,
+    string Title,
+    string FileName,
+    string ContentType,
+    long SizeBytes,
+    string DownloadUrl,
+    DateTime CreatedAt);
+
 public record AssignmentDto(
     Guid Id,
     Guid CourseId,
@@ -164,7 +174,8 @@ public record AssignmentDto(
     int SubmissionCount,
     SubmissionDto? MySubmission,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    List<AssignmentAttachmentDto>? Attachments = null);
 
 public record GradeSubmissionRequest(
     [param: Range(0, 10000)] decimal Score,
