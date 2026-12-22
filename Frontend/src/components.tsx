@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { API_BASE, get, resolveUrl, type Dto } from './api';
 import { useAuth } from './auth';
-import { DAYS, asArray, courseLevelName, courseSubjectName, courseTeacherName, dayName, formatTime, initials, plural, scheduleLabel, statusLabel } from './utils';
+import { DAYS, asArray, courseLevelName, courseSubjectName, courseTeacherName, dayName, errorMessage, formatTime, initials, plural, scheduleLabel, statusLabel } from './utils';
 
 export function Logo() {
   return (
@@ -15,31 +15,32 @@ export function Logo() {
 
 const STUDENT_NAV = [
   // Primary student navigation
-  { to: '/student', label: 'Dashboard', icon: '⌂' },
-  { to: '/explore', label: 'Explore courses', icon: '▣' },
-  { to: '/teachers', label: 'Teachers', icon: '♙' },
-  { to: '/my-courses', label: 'My Courses', icon: '▤' },
-  { to: '/todo', label: 'To do', icon: '☷' },
-  { to: '/grades', label: 'Grades', icon: '✓' },
-  { to: '/inbox', label: 'Inbox', icon: '✉' },
-  { to: '/profile', label: 'Profile', icon: '◉' },
+  { to: '/student', label: 'Dashboard', icon: '⌂', tone: 'home' },
+  { to: '/explore', label: 'Explore courses', icon: '▣', tone: 'courses' },
+  { to: '/teachers', label: 'Teachers', icon: '♙', tone: 'people' },
+  { to: '/my-courses', label: 'My Courses', icon: '▤', tone: 'courses' },
+  { to: '/todo', label: 'To do', icon: '☷', tone: 'assignments' },
+  { to: '/grades', label: 'Grades', icon: '✓', tone: 'grades' },
+  { to: '/chat', label: 'Chat', icon: '💬', tone: 'chat' },
+  { to: '/profile', label: 'Profile', icon: '◉', tone: 'people' },
 ];
 
 const TEACHER_NAV = [
-  { to: '/teacher', label: 'Dashboard', icon: '⌂' },
-  { to: '/teacher/courses', label: 'Courses', icon: '▤' },
-  { to: '/teacher/quizzes', label: 'Quizzes', icon: '?' },
-  { to: '/teacher/assignments', label: 'Assignments', icon: '✓' },
-  { to: '/teacher/inbox', label: 'Inbox', icon: '✉' },
-  { to: '/teacher/students', label: 'Students', icon: '♙' },
-  { to: '/profile', label: 'Profile', icon: '◉' },
+  { to: '/teacher', label: 'Dashboard', icon: '⌂', tone: 'home' },
+  { to: '/teacher/courses', label: 'Courses', icon: '▤', tone: 'courses' },
+  { to: '/teacher/quizzes', label: 'Quizzes', icon: '?', tone: 'quizzes' },
+  { to: '/teacher/assignments', label: 'Assignments', icon: '✓', tone: 'assignments' },
+  { to: '/teacher/inbox', label: 'Inbox', icon: '✉', tone: 'inbox' },
+  { to: '/teacher/chat', label: 'Chat', icon: '💬', tone: 'chat' },
+  { to: '/teacher/students', label: 'Students', icon: '♙', tone: 'people' },
+  { to: '/profile', label: 'Profile', icon: '◉', tone: 'people' },
 ];
 
 const PAGE_TITLES: Record<string, string> = {
   '/student': 'Dashboard', '/explore': 'Explore courses', '/teachers': 'Teachers', '/my-courses': 'My courses',
-  '/todo': 'To do', '/grades': 'Grades', '/inbox': 'Inbox', '/profile': 'Profile', '/teacher': 'Teacher dashboard',
+  '/todo': 'To do', '/grades': 'Grades', '/chat': 'Chat', '/profile': 'Profile', '/teacher': 'Teacher dashboard',
   '/teacher/setup': 'Teacher setup', '/teacher/courses': 'Courses', '/teacher/courses/new': 'Add course', '/teacher/quizzes': 'Quizzes',
-  '/teacher/assignments': 'Assignments', '/teacher/inbox': 'Inbox', '/teacher/students': 'Students', '/teacher/grading': 'Grading',
+  '/teacher/assignments': 'Assignments', '/teacher/inbox': 'Inbox', '/teacher/chat': 'Chat', '/teacher/students': 'Students', '/teacher/grading': 'Grading',
 };
 
 export function AppLayout() {
@@ -47,7 +48,8 @@ export function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const nav = user?.role === 'Teacher' ? TEACHER_NAV : STUDENT_NAV;
-  const [unread, setUnread] = useState(0);
+  const [chatUnread, setChatUnread] = useState(0);
+  const [inboxUnread, setInboxUnread] = useState(0);
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -58,9 +60,8 @@ export function AppLayout() {
     Promise.all([conversations, notifications])
       .then(([chats, items]) => {
         if (cancelled) return;
-        const chatUnread = chats.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
-        const noticeUnread = items.filter((i) => !i.isRead && !String(i.type ?? '').toLowerCase().includes('help')).length;
-        setUnread(chatUnread + noticeUnread);
+        setChatUnread(chats.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0));
+        setInboxUnread(items.filter((i) => !i.isRead).length);
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
@@ -75,10 +76,11 @@ export function AppLayout() {
         </Link>
         <nav className="sidebar-nav">
           {nav.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === '/student' || item.to === '/teacher'} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
+            <NavLink key={item.to} to={item.to} end={item.to === '/student' || item.to === '/teacher'} data-tone={item.tone} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
               <span className="sidebar-icon" aria-hidden="true">{item.icon}</span>
               <span className="sidebar-label">{item.label}</span>
-              {(item.to === '/teacher/inbox' || item.to === '/inbox') && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</span>}
+              {item.to === '/teacher/inbox' && inboxUnread > 0 && <span className="nav-badge" aria-label={`${inboxUnread} unread notifications`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span>}
+              {(item.to === '/teacher/chat' || item.to === '/chat') && chatUnread > 0 && <span className="nav-badge nav-badge-chat" aria-label={`${chatUnread} unread messages`}>{chatUnread > 99 ? '99+' : chatUnread}</span>}
             </NavLink>
           ))}
         </nav>
@@ -197,9 +199,10 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
   );
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+export function Empty({ title, children, icon = '✦' }: { title: string; children?: ReactNode; icon?: string }) {
   return (
     <div className="state-box">
+      <span className="empty-medallion" aria-hidden="true">{icon}</span>
       <h2>{title}</h2>
       {children}
     </div>
@@ -288,12 +291,19 @@ export function PageHeader({
   );
 }
 
+export function toneIndex(seed: unknown): number {
+  const text = String(seed ?? '');
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  return hash % 6;
+}
+
 export function CourseCover({ course }: { course: Dto }) {
   const [failed, setFailed] = useState(false);
   const src = resolveUrl(course.coverUrl) || (course.id ? `${API_BASE}/courses/${course.id}/cover` : undefined);
   if (!src || failed) {
     return (
-      <div className="cover cover-placeholder" aria-hidden="true">
+      <div className={`cover cover-placeholder cover-tone-${toneIndex(course.title ?? course.id)}`} aria-hidden="true">
         <span>{initials(course.title)}</span>
       </div>
     );
@@ -345,7 +355,14 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function ConfirmButton({
+/**
+ * Destructive teacher action: opens a modal that explains what will be
+ * deleted and requires the teacher's account password before it will call
+ * onConfirm(password). A failed attempt (e.g. wrong password -> 403) keeps
+ * the modal open with the error; the password is cleared after every try
+ * and is never stored or logged.
+ */
+export function DeleteButton({
   children,
   confirmText,
   onConfirm,
@@ -354,21 +371,81 @@ export function ConfirmButton({
 }: {
   children: ReactNode;
   confirmText: string;
-  onConfirm: () => void;
+  onConfirm: (password: string) => Promise<void>;
   className?: string;
   disabled?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const close = () => {
+    if (busy) return;
+    setOpen(false);
+    setPassword('');
+    setError(null);
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!password || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm(password);
+      setPassword('');
+      setOpen(false);
+    } catch (err) {
+      setPassword('');
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <button
-      type="button"
-      className={className}
-      disabled={disabled}
-      onClick={() => {
-        if (window.confirm(confirmText)) onConfirm();
-      }}
-    >
-      {children}
-    </button>
+    <>
+      <button type="button" className={className} disabled={disabled} onClick={() => setOpen(true)}>
+        {children}
+      </button>
+      {open && (
+        <Modal title="Confirm deletion" onClose={close}>
+          <form className="form-stack" onSubmit={submit}>
+            <div className="delete-warning" role="note">
+              <span className="delete-warning-icon" aria-hidden="true">!</span>
+              <p>{confirmText}</p>
+            </div>
+            <p className="muted">
+              This cannot be undone. Enter your account password to confirm you want to delete it.
+            </p>
+            {error && (
+              <p className="alert alert-error" role="alert">
+                <span aria-hidden="true">!</span> {error}
+              </p>
+            )}
+            <Field label="Your password">
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password to delete"
+              />
+            </Field>
+            <div className="form-actions delete-actions">
+              <button type="button" className="btn btn-outline" onClick={close} disabled={busy}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-danger" disabled={busy || !password}>
+                {busy ? 'Deleting…' : 'Delete permanently'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -432,9 +509,21 @@ export function preventDefault(handler: () => void) {
 }
 
 
-export function KpiCard({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: string; tone?: 'blue' | 'green' | 'amber' | 'red' }) {
+const KPI_ICONS: [RegExp, string][] = [
+  [/attention|inbox|unread/i, '✉'],
+  [/grade|waiting|submitted|completion/i, '✓'],
+  [/student/i, '♙'],
+  [/course|published/i, '▤'],
+  [/quiz|correct|score|average|median|percent|progress/i, '?'],
+  [/lecture/i, '▶'],
+  [/assignment/i, '✎'],
+];
+
+export function KpiCard({ label, value, hint, tone, icon }: { label: string; value: ReactNode; hint?: string; tone?: 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'teal' | 'orange'; icon?: string }) {
+  const glyph = icon ?? KPI_ICONS.find(([pattern]) => pattern.test(label))?.[1] ?? '✦';
   return (
     <article className={`kpi-card${tone ? ` kpi-${tone}` : ''}`}>
+      <span className="kpi-icon" aria-hidden="true">{glyph}</span>
       <span className="kpi-label">{label}</span>
       <strong className="kpi-value">{value}</strong>
       {hint && <span className="kpi-hint">{hint}</span>}
@@ -498,10 +587,11 @@ export function WeekView({ entries, title = 'This week', emptyText = 'No schedul
                   </>
                 );
                 const key = `${entry.courseId ?? ''}-${entry.groupId ?? ''}-${day}-${entry.startTime}-${i}`;
+                const toneClass = `week-block week-tone-${toneIndex(entry.courseId ?? entry.courseTitle ?? entry.title)}`;
                 return entry.href ? (
-                  <Link key={key} className="week-block" to={entry.href}>{content}</Link>
+                  <Link key={key} className={toneClass} to={entry.href}>{content}</Link>
                 ) : (
-                  <div key={key} className="week-block">{content}</div>
+                  <div key={key} className={toneClass}>{content}</div>
                 );
               }) : <span className="week-empty" aria-hidden="true">—</span>}
             </div>

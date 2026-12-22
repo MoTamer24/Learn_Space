@@ -6,7 +6,6 @@ import { FilePreview } from '../FilePreview';
 import { Empty, ErrorBox, Field, KpiCard, Loading, Meter, Modal, Notice, PageHeader, StatusTag } from '../components';
 import { useAction, useAsync } from '../hooks';
 import { asArray, dueLabel, errorMessage, formatDateTime, initials, plural } from '../utils';
-import { ConversationList } from './Messages';
 
 function pct(value: unknown): string {
   return typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
@@ -175,9 +174,9 @@ export function TeacherQuizAnalyticsPage() {
 
       <section className="kpi-grid" aria-label="Quiz summary">
         <KpiCard label="Completion" value={pct(data.completionPercent)} hint={`${num(data.submittedCount)} of ${num(data.enrolledCount)} enrolled submitted`} tone="blue" />
-        <KpiCard label="Average" value={pct(data.averagePercent)} hint={typeof data.averageScore === 'number' ? `${data.averageScore} points average` : 'No submissions yet'} />
-        <KpiCard label="Median" value={pct(data.medianPercent)} hint="Middle submitted score" />
-        <KpiCard label="Highest / lowest" value={`${pct(data.highestPercent)} / ${pct(data.lowestPercent)}`} hint={`${num(data.attemptCount)} attempts started`} />
+        <KpiCard label="Average" value={pct(data.averagePercent)} hint={typeof data.averageScore === 'number' ? `${data.averageScore} points average` : 'No submissions yet'} tone="violet" />
+        <KpiCard label="Median" value={pct(data.medianPercent)} hint="Middle submitted score" tone="teal" />
+        <KpiCard label="Highest / lowest" value={`${pct(data.highestPercent)} / ${pct(data.lowestPercent)}`} hint={`${num(data.attemptCount)} attempts started`} tone="orange" />
       </section>
 
       <div className="analytics-grid">
@@ -286,8 +285,8 @@ export function TeacherAttemptPage() {
       />
       <section className="kpi-grid kpi-grid-3" aria-label="Attempt summary">
         <KpiCard label="Score" value={scoreText(attempt.score, attempt.totalPoints)} tone="blue" />
-        <KpiCard label="Percent" value={pct(percent)} />
-        <KpiCard label="Correct" value={`${answers.filter((a) => a.isCorrect).length} / ${answers.length}`} hint="Auto-graded multiple choice" />
+        <KpiCard label="Percent" value={pct(percent)} tone="violet" />
+        <KpiCard label="Correct" value={`${answers.filter((a) => a.isCorrect).length} / ${answers.length}`} hint="Auto-graded multiple choice" tone="teal" />
       </section>
       {attempt.feedback && <p className="alert alert-info"><strong>Feedback:</strong> {attempt.feedback}</p>}
       <div className="stack">
@@ -396,9 +395,9 @@ export function TeacherAssignmentDetailPage() {
       )}
       <section className="kpi-grid section-gap" aria-label="Assignment summary">
         <KpiCard label="Submitted" value={`${num(data.submittedCount)} / ${num(data.enrolledCount)}`} hint="Enrolled students" tone="blue" />
-        <KpiCard label="Completion" value={pct(completion)} />
-        <KpiCard label="Graded" value={num(data.gradedCount)} />
-        <KpiCard label="Waiting to grade" value={waiting} tone={waiting ? 'amber' : 'green'} hint={waiting ? 'Open a submission to grade it' : 'All caught up'} />
+        <KpiCard label="Completion" value={pct(completion)} tone="teal" />
+        <KpiCard label="Graded" value={num(data.gradedCount)} tone="green" />
+        <KpiCard label="Waiting to grade" value={waiting} tone={waiting ? 'orange' : 'green'} hint={waiting ? 'Open a submission to grade it' : 'All caught up'} />
       </section>
       <AssignmentAttachments assignmentId={assignment.id} attachments={assignment.attachments} canEdit reload={state.reload} />
       <section className="panel-card section-gap" aria-labelledby="subs-heading">
@@ -519,22 +518,14 @@ function inboxKind(item: Dto): 'help' | 'submission' | 'other' {
 }
 
 export function TeacherInboxPage() {
-  const [filter, setFilter] = useState<'all' | 'submission' | 'help' | 'unread' | 'chats'>('all');
+  const [filter, setFilter] = useState<'all' | 'submission' | 'help' | 'unread'>('all');
   const action = useAction();
   const navigate = useNavigate();
-  const state = useAsync(async () => {
-    const [items, conversations] = await Promise.all([
-      get<Dto[]>('/teacher/inbox').then(asArray),
-      get<Dto[]>('/conversations').then(asArray).catch(() => []),
-    ]);
-    return { items, conversations };
-  }, []);
-  const items = state.data?.items ?? [];
-  const conversations = state.data?.conversations ?? [];
+  const state = useAsync(() => get<Dto[]>('/teacher/inbox').then(asArray), []);
+  const items = state.data ?? [];
   const unread = items.filter((i) => !i.isRead).length;
-  const chatUnread = conversations.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
   const filtered = items.filter((item) =>
-    filter === 'all' ? true : filter === 'unread' ? !item.isRead : filter === 'chats' ? false : inboxKind(item) === filter);
+    filter === 'all' ? true : filter === 'unread' ? !item.isRead : inboxKind(item) === filter);
 
   if (state.loading) return <Loading label="Loading inbox…" />;
   if (state.error) return <ErrorBox message={state.error} onRetry={state.reload} />;
@@ -550,23 +541,26 @@ export function TeacherInboxPage() {
     <>
       <PageHeader
         eyebrow="Teaching" title="Inbox"
-        description={unread || chatUnread ? `${plural(unread + chatUnread, 'unread item')} — submissions, help requests, and student chats.` : 'Submissions, help requests, and student chats appear here.'}
-        actions={unread > 0 ? (
-          <button type="button" className="btn btn-outline" disabled={action.busy}
-            onClick={() => void action.run(async () => { await post('/teacher/inbox/read-all', {}); state.reload(); }, 'All caught up.')}>
-            Mark all read
-          </button>
-        ) : undefined}
+        description={unread ? `${plural(unread, 'unread notification')} — submissions and help requests. Conversations live in Chat.` : 'Notifications for submissions and help requests. Conversations live in Chat.'}
+        actions={(
+          <>
+            <Link className="btn btn-outline" to="/teacher/chat">Open chat</Link>
+            {unread > 0 && (
+              <button type="button" className="btn btn-outline" disabled={action.busy}
+                onClick={() => void action.run(async () => { await post('/teacher/inbox/read-all', {}); state.reload(); }, 'All caught up.')}>
+                Mark all read
+              </button>
+            )}
+          </>
+        )}
       />
       <Notice error={action.error} notice={action.notice} />
       <div className="segmented" role="tablist" aria-label="Inbox filters">
-        {([['all', `All (${items.length})`], ['unread', `Unread (${unread})`], ['submission', 'Submissions'], ['help', 'Help requests'], ['chats', `Chats (${conversations.length}${chatUnread ? ` · ${chatUnread} unread` : ''})`]] as const).map(([value, label]) => (
+        {([['all', `All (${items.length})`], ['unread', `Unread (${unread})`], ['submission', 'Submissions'], ['help', 'Help requests']] as const).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={filter === value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{label}</button>
         ))}
       </div>
-      {filter === 'chats' ? (
-        <ConversationList conversations={conversations} />
-      ) : filtered.length ? (
+      {filtered.length ? (
         <div className="inbox-list card">
           {filtered.map((item) => {
             const kind = inboxKind(item);
@@ -599,21 +593,9 @@ export function TeacherInboxPage() {
           })}
         </div>
       ) : (
-        <Empty title={items.length ? 'Nothing in this filter' : 'Inbox zero'}>
+        <Empty title={items.length ? 'Nothing in this filter' : 'Inbox zero'} icon="✓">
           <p className="muted">{items.length ? 'Try another filter.' : 'New submissions and help requests will appear here.'}</p>
         </Empty>
-      )}
-      {filter === 'all' && conversations.length > 0 && (
-        <section className="section-gap" aria-labelledby="teacher-chats-heading">
-          <div className="section-heading">
-            <div>
-              <h2 id="teacher-chats-heading">Student chats</h2>
-              <p className="muted">Reply to help conversations here.</p>
-            </div>
-            {chatUnread > 0 && <span className="tag tag-blue">{plural(chatUnread, 'unread message')}</span>}
-          </div>
-          <ConversationList conversations={conversations} />
-        </section>
       )}
     </>
   );

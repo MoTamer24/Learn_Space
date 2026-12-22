@@ -107,7 +107,15 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
 export const get = <T = any>(path: string) => api<T>(path);
 export const post = <T = any>(path: string, body?: unknown) => api<T>(path, { method: 'POST', body: body as BodyInit });
 export const put = <T = any>(path: string, body?: unknown) => api<T>(path, { method: 'PUT', body: body as BodyInit });
-export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' });
+/**
+ * DELETE helper. Teacher delete endpoints require the account password in
+ * the X-Confirm-Password header; it is sent once and never stored.
+ */
+export const del = <T = any>(path: string, confirmPassword?: string) =>
+  api<T>(path, {
+    method: 'DELETE',
+    headers: confirmPassword ? { 'X-Confirm-Password': confirmPassword } : undefined,
+  });
 
 export function upload<T = any>(path: string, form: FormData, method = 'POST'): Promise<T> {
   return api<T>(path, { method, body: form });

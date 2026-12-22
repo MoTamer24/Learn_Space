@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { del, downloadFile, fetchObjectUrl, get, post, put, upload, type Dto } from '../api';
 import { AssignmentAttachments } from '../AssignmentAttachments';
 import { useAuth } from '../auth';
-import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, KpiCard, ListControls, Loading, Notice, PageHeader, StatusTag, WeekView, sortAndFilterItems } from '../components';
+import { DeleteButton, CourseCard, Empty, ErrorBox, Field, KpiCard, ListControls, Loading, Notice, PageHeader, StatusTag, WeekView, sortAndFilterItems } from '../components';
 import { useAction, useAsync } from '../hooks';
 import {
   DAYS,
@@ -115,10 +115,10 @@ export function TeacherDashboard() {
       />
 
       <section className="kpi-grid" aria-label="Teaching summary">
-        <KpiCard label="Needs attention" value={unread.length} hint={helpCount ? `${plural(helpCount, 'help request')} unread` : 'Unread inbox items'} tone={unread.length ? 'amber' : 'green'} />
-        <KpiCard label="Waiting to grade" value={waiting} hint="Assignment submissions" tone={waiting ? 'amber' : 'green'} />
-        <KpiCard label="Students" value={data.enrolledStudentCount ?? '—'} hint={`Across ${plural(courses.length, 'course')}`} tone="blue" />
-        <KpiCard label="Published courses" value={`${publishedCount} / ${courses.length}`} hint={courses.length - publishedCount ? `${courses.length - publishedCount} still draft` : 'Everything is live'} />
+        <KpiCard label="Needs attention" value={unread.length} hint={helpCount ? `${plural(helpCount, 'help request')} unread` : 'Unread inbox items'} tone={unread.length ? 'red' : 'green'} />
+        <KpiCard label="Waiting to grade" value={waiting} hint="Assignment submissions" tone={waiting ? 'orange' : 'green'} />
+        <KpiCard label="Students" value={data.enrolledStudentCount ?? '—'} hint={`Across ${plural(courses.length, 'course')}`} tone="teal" />
+        <KpiCard label="Published courses" value={`${publishedCount} / ${courses.length}`} hint={courses.length - publishedCount ? `${courses.length - publishedCount} still draft` : 'Everything is live'} tone="violet" />
       </section>
 
       <div className="dashboard-top-grid">
@@ -126,13 +126,13 @@ export function TeacherDashboard() {
           <div className="section-heading">
             <div>
               <h2 id="action-heading">Action center</h2>
-              <p className="muted">Latest submissions and help requests.</p>
+              <p className="muted">Only unread submissions and help requests — read items move out of your way.</p>
             </div>
             <Link to="/teacher/inbox" className="view-all">Open inbox{unread.length ? ` (${unread.length})` : ''} →</Link>
           </div>
-          {inbox.length ? (
+          {unread.length ? (
             <ul className="action-list">
-              {inbox.slice(0, 5).map((item) => {
+              {unread.slice(0, 5).map((item) => {
                 const isHelp = String(item.type ?? '').toLowerCase().includes('help');
                 const href = isHelp && item.conversationId ? `/messages/${item.conversationId}`
                   : item.quizId && item.attemptId
@@ -144,13 +144,13 @@ export function TeacherDashboard() {
                     : item.courseId ? `/teacher/courses/${item.courseId}/manage` : '/teacher/inbox';
                 return (
                   <li key={item.id}>
-                    <Link to={href} className={item.isRead ? '' : 'action-unread'}>
+                    <Link to={href} className="action-unread">
                       <span className={`work-icon ${isHelp ? 'work-icon-help' : 'work-icon-assignment'}`} aria-hidden="true">{isHelp ? '?' : '✓'}</span>
                       <span className="action-main">
                         <strong>{item.title ?? (isHelp ? 'Help request' : 'New submission')}</strong>
                         <small>{[item.studentName, item.groupName, item.courseTitle].filter(Boolean).join(' · ')}</small>
                       </span>
-                      {!item.isRead && <span className="tag tag-blue">Unread</span>}
+                      <span className="tag tag-blue">Unread</span>
                       <span className="task-arrow" aria-hidden="true">→</span>
                     </Link>
                   </li>
@@ -158,14 +158,16 @@ export function TeacherDashboard() {
               })}
             </ul>
           ) : (
-            <div className="inline-empty">
-              <strong>All caught up.</strong>
-              <span>New submissions and help requests will appear here.</span>
+            <div className="inline-empty inline-empty-caught-up">
+              <span className="empty-medallion empty-medallion-small" aria-hidden="true">✓</span>
+              <strong>All caught up</strong>
+              <span>Nothing unread. New submissions and help requests will appear here.</span>
             </div>
           )}
           <div className="quick-links">
             <Link to="/teacher/quizzes">Quizzes</Link>
             <Link to="/teacher/assignments">Assignments</Link>
+            <Link to="/teacher/chat">Chat</Link>
             <Link to="/teacher/students">Students</Link>
           </div>
         </section>
@@ -537,17 +539,16 @@ function TopicManager({ courseId, topics, reload }: { courseId: string; topics: 
               >
                 Edit
               </button>
-              <ConfirmButton
-                confirmText={`Delete topic "${topic.name}"?`}
-                onConfirm={() =>
-                  void action.run(async () => {
-                    await del(`/courses/${courseId}/topics/${topic.id}`);
-                    reload();
-                  }, 'Topic deleted.')
-                }
+              <DeleteButton
+                confirmText={`Delete topic "${topic.name}"? Quiz questions tagged with it will lose the tag.`}
+                onConfirm={async (password) => {
+                  await del(`/courses/${courseId}/topics/${topic.id}`, password);
+                  action.setNotice('Topic deleted.');
+                  reload();
+                }}
               >
                 Delete
-              </ConfirmButton>
+              </DeleteButton>
             </div>
           </article>
         ))}
@@ -611,12 +612,16 @@ function LectureManager({ courseId, lectures, reload }: { courseId: string; lect
               </span>
             </Link>
             <StatusTag status={lecture.status} />
-            <ConfirmButton
-              confirmText={`Delete lecture "${lecture.title}"?`}
-              onConfirm={() => void action.run(async () => { await del(`/courses/${courseId}/lectures/${lecture.id}`); reload(); }, 'Lecture deleted.')}
+            <DeleteButton
+              confirmText={`Delete lecture "${lecture.title}"? Its video and resources will be removed for students.`}
+              onConfirm={async (password) => {
+                await del(`/courses/${courseId}/lectures/${lecture.id}`, password);
+                action.setNotice('Lecture deleted.');
+                reload();
+              }}
             >
               Delete
-            </ConfirmButton>
+            </DeleteButton>
           </article>
         ))}
         {!visibleLectures.length && <p className="muted">{lectures.length ? 'No lectures match these filters.' : 'No lectures yet.'}</p>}
@@ -792,13 +797,14 @@ export function LectureManagePage() {
                       onClick={() => void action.run(() => downloadFile(`/courses/${courseId}/lectures/${lecture.id}/resources/${resource.id}/download`, resource.fileName ?? resource.title ?? 'resource'))}>
                       Download
                     </button>}
-                <ConfirmButton confirmText={`Remove resource "${resource.title}"?`}
-                  onConfirm={() => void action.run(async () => {
-                    await del(`/courses/${courseId}/lectures/${lecture.id}/resources/${resource.id}`);
+                <DeleteButton confirmText={`Remove resource "${resource.title}" from this lecture?`}
+                  onConfirm={async (password) => {
+                    await del(`/courses/${courseId}/lectures/${lecture.id}/resources/${resource.id}`, password);
+                    action.setNotice('Resource removed.');
                     detail.reload();
-                  }, 'Resource removed.')}>
+                  }}>
                   Remove
-                </ConfirmButton>
+                </DeleteButton>
               </span>
             </div>
           ))}
@@ -868,10 +874,14 @@ function AssignmentManager({ courseId, assignments, reload }: { courseId: string
             <div className="form-actions">
               <Link className="btn btn-outline btn-small" to={`/teacher/courses/${courseId}/assignments/${assignment.id}/edit`}>Edit</Link>
               <Link className="btn btn-outline btn-small" to={`/teacher/assignments/${assignment.id}`}>Submissions</Link>
-              <ConfirmButton confirmText={`Delete assignment "${assignment.title}"?`}
-                onConfirm={() => void action.run(async () => { await del(`/assignments/${assignment.id}`); reload(); }, 'Assignment deleted.')}>
+              <DeleteButton confirmText={`Delete assignment "${assignment.title}"? This only works before students submit.`}
+                onConfirm={async (password) => {
+                  await del(`/assignments/${assignment.id}`, password);
+                  action.setNotice('Assignment deleted.');
+                  reload();
+                }}>
                 Delete
-              </ConfirmButton>
+              </DeleteButton>
             </div>
           </article>
         ))}
@@ -1128,12 +1138,16 @@ export function ManageCoursePage({ initialTab = 'overview' }: { initialTab?: Man
                   <div className="form-actions">
                     <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}`}>Analytics</Link>
                     <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}/edit`}>Edit quiz</Link>
-                    <ConfirmButton
+                    <DeleteButton
                       confirmText={`Delete quiz "${quiz.title}"? This only works before attempts exist.`}
-                      onConfirm={() => void action.run(async () => { await del(`/quizzes/${quiz.id}`); detail.reload(); }, 'Quiz deleted.')}
+                      onConfirm={async (password) => {
+                        await del(`/quizzes/${quiz.id}`, password);
+                        action.setNotice('Quiz deleted.');
+                        detail.reload();
+                      }}
                     >
                       Delete
-                    </ConfirmButton>
+                    </DeleteButton>
                   </div>
                 </article>
               ))}

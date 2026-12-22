@@ -84,3 +84,7 @@ Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, dura
 
 - Teacher assignment attachments: `POST /api/assignments/{id}/attachments` (multipart `file`, optional `title`), `DELETE /api/assignments/{id}/attachments/{attachmentId}`, `GET /api/assignment-attachments/{attachmentId}/download` (owner or enrolled student). `AssignmentDto.attachments` lists them for in-web preview with download fallback.
 - Chat is one conversation per teacher-student pair. Each message carries optional context (`contextTitle`, `courseId`, `quizId`, `assignmentId`) shown as a hint in the single chat.
+
+## Delete confirmation (2026-12-22)
+
+- Teacher DELETE endpoints (topics, lectures, lecture resources, quizzes, assignments, assignment attachments) require the `X-Confirm-Password` header with the teacher's account password, verified server-side. Missing/wrong password returns 403 and nothing is deleted.

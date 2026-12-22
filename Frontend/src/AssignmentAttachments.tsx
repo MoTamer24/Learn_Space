@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { del, downloadFile, upload, type Dto } from './api';
-import { ConfirmButton, Field, Notice } from './components';
+import { DeleteButton, Field, Notice } from './components';
 import { FilePreview } from './FilePreview';
 import { useAction } from './hooks';
 import { asArray, formatDateTime } from './utils';
@@ -76,16 +76,17 @@ export function AssignmentAttachments({
                       Download
                     </button>
                     {canEdit && (
-                      <ConfirmButton
-                        confirmText={`Delete attachment "${attachment.title || attachment.fileName}"?`}
-                        onConfirm={() => void action.run(async () => {
-                          await del(`/assignments/${assignmentId}/attachments/${attachment.id}`);
+                      <DeleteButton
+                        confirmText={`Delete attachment "${attachment.title || attachment.fileName}"? Students will no longer see this file.`}
+                        onConfirm={async (password) => {
+                          await del(`/assignments/${assignmentId}/attachments/${attachment.id}`, password);
                           if (previewId === attachment.id) setPreviewId(null);
+                          action.setNotice('Attachment deleted.');
                           reload?.();
-                        }, 'Attachment deleted.')}
+                        }}
                       >
                         Delete
-                      </ConfirmButton>
+                      </DeleteButton>
                     )}
                   </span>
                 </div>

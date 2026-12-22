@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using LearnSpace.Api.Common;
 using LearnSpace.Api.Common.Errors;
 using LearnSpace.Api.Common.Storage;
 using LearnSpace.Api.Data;
@@ -146,6 +147,7 @@ builder.Services.AddScoped<LearningService>();
 builder.Services.AddScoped<TeacherWorkspaceService>();
 builder.Services.AddScoped<InboxService>();
 builder.Services.AddScoped<ChatService>();
+builder.Services.AddScoped<PasswordConfirmationService>();
 
 builder.Services.AddScoped<DbSeeder>();
 

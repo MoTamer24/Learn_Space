@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LearnSpace.Api.Modules.Content;
 
 [ApiController, Route("api/courses/{courseId:guid}"), Authorize]
-public class ContentController(ContentService content) : ControllerBase
+public class ContentController(ContentService content, PasswordConfirmationService passwordConfirmation) : ControllerBase
 {
     [HttpGet("topics")]
     public Task<List<TopicDto>> Topics(Guid courseId, CancellationToken ct)
@@ -26,6 +26,7 @@ public class ContentController(ContentService content) : ControllerBase
     [HttpDelete("topics/{topicId:guid}"), Authorize(Roles = AppRoles.Teacher)]
     public async Task<IActionResult> DeleteTopic(Guid courseId, Guid topicId, CancellationToken ct)
     {
+        await passwordConfirmation.RequireAsync(Request, User.GetUserId());
         await content.DeleteTopicAsync(User.GetUserId(), courseId, topicId, ct);
         return NoContent();
     }
@@ -48,6 +49,7 @@ public class ContentController(ContentService content) : ControllerBase
     [HttpDelete("lectures/{lectureId:guid}"), Authorize(Roles = AppRoles.Teacher)]
     public async Task<IActionResult> DeleteLecture(Guid courseId, Guid lectureId, CancellationToken ct)
     {
+        await passwordConfirmation.RequireAsync(Request, User.GetUserId());
         await content.DeleteLectureAsync(User.GetUserId(), courseId, lectureId, ct);
         return NoContent();
     }
@@ -91,6 +93,7 @@ public class ContentController(ContentService content) : ControllerBase
     [HttpDelete("lectures/{lectureId:guid}/resources/{resourceId:guid}"), Authorize(Roles = AppRoles.Teacher)]
     public async Task<IActionResult> DeleteResource(Guid courseId, Guid lectureId, Guid resourceId, CancellationToken ct)
     {
+        await passwordConfirmation.RequireAsync(Request, User.GetUserId());
         await content.DeleteResourceAsync(User.GetUserId(), courseId, lectureId, resourceId, ct);
         return NoContent();
     }

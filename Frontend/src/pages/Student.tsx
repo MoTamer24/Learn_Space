@@ -97,7 +97,7 @@ function HelpButton({ endpoint, questions, contextLabel }: { endpoint: string; q
       {open && (
         <Modal
           title="Ask your teacher"
-          description={`Stuck on ${contextLabel}? This starts a private conversation in your inbox.`}
+          description={`Stuck on ${contextLabel}? This starts a private conversation in Chat.`}
           onClose={() => setOpen(false)}
         >
           <Notice error={action.error} notice={action.notice} />
@@ -112,7 +112,7 @@ function HelpButton({ endpoint, questions, contextLabel }: { endpoint: string; q
                 setQuestionId('');
                 setOpen(false);
                 if (result?.conversationId) navigate(`/messages/${result.conversationId}`);
-                else navigate('/inbox');
+                else navigate('/chat');
               });
             }}
           >
@@ -583,9 +583,9 @@ export function CourseDetailPage() {
             <>
               <section className="kpi-grid section-gap" aria-label="Course summary">
                 <KpiCard label="Progress" value={`${Math.round(course.progressPercent ?? 0)}%`} hint={`${detail.data.lectures.filter((l) => l.isCompleted).length} of ${detail.data.lectures.length} lectures completed`} tone="blue" />
-                <KpiCard label="Lectures" value={detail.data.lectures.length} />
-                <KpiCard label="Quizzes" value={detail.data.quizzes.length} hint={`${detail.data.quizzes.filter((q) => q.myAttempt?.status === 'Graded').length} completed`} />
-                <KpiCard label="Assignments" value={detail.data.assignments.length} hint={`${detail.data.assignments.filter((a) => a.mySubmission).length} submitted`} />
+                <KpiCard label="Lectures" value={detail.data.lectures.length} tone="teal" />
+                <KpiCard label="Quizzes" value={detail.data.quizzes.length} hint={`${detail.data.quizzes.filter((q) => q.myAttempt?.status === 'Graded').length} completed`} tone="violet" />
+                <KpiCard label="Assignments" value={detail.data.assignments.length} hint={`${detail.data.assignments.filter((a) => a.mySubmission).length} submitted`} tone="orange" />
               </section>
               <div className="dashboard-top-grid section-gap">
                 <section className="panel-card">

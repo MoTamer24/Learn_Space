@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LearnSpace.Api.Modules.Assessments;
 
 [ApiController, Route("api"), Authorize]
-public class AssessmentsController(QuizService quizzes, AssignmentService assignments, TeacherWorkspaceService workspace, InboxService inbox, ChatService chat) : ControllerBase
+public class AssessmentsController(QuizService quizzes, AssignmentService assignments, TeacherWorkspaceService workspace, InboxService inbox, ChatService chat, PasswordConfirmationService passwordConfirmation) : ControllerBase
 {
     [HttpGet("courses/{courseId:guid}/quizzes")]
     public Task<List<QuizDto>> CourseQuizzes(Guid courseId, CancellationToken ct)
@@ -30,6 +30,7 @@ public class AssessmentsController(QuizService quizzes, AssignmentService assign
     [HttpDelete("quizzes/{quizId:guid}"), Authorize(Roles = AppRoles.Teacher)]
     public async Task<IActionResult> DeleteQuiz(Guid quizId, CancellationToken ct)
     {
+        await passwordConfirmation.RequireAsync(Request, User.GetUserId());
         await quizzes.DeleteAsync(User.GetUserId(), quizId, ct);
         return NoContent();
     }
@@ -76,6 +77,7 @@ public class AssessmentsController(QuizService quizzes, AssignmentService assign
     [HttpDelete("assignments/{assignmentId:guid}"), Authorize(Roles = AppRoles.Teacher)]
     public async Task<IActionResult> DeleteAssignment(Guid assignmentId, CancellationToken ct)
     {
+        await passwordConfirmation.RequireAsync(Request, User.GetUserId());
         await assignments.DeleteAsync(User.GetUserId(), assignmentId, ct);
         return NoContent();
     }
@@ -113,6 +115,7 @@ public class AssessmentsController(QuizService quizzes, AssignmentService assign
     public async Task<IActionResult> DeleteAssignmentAttachment(
         Guid assignmentId, Guid attachmentId, CancellationToken ct)
     {
+        await passwordConfirmation.RequireAsync(Request, User.GetUserId());
         await assignments.DeleteAttachmentAsync(User.GetUserId(), assignmentId, attachmentId, ct);
         return NoContent();
     }

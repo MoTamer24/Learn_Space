@@ -55,18 +55,24 @@ export function ConversationList({ conversations }: { conversations: Dto[] }) {
   );
 }
 
-export function StudentInboxPage() {
+export function ChatListPage() {
+  const { user } = useAuth();
+  const isTeacher = user?.role === 'Teacher';
   const state = useAsync(() => get<Dto[]>('/conversations').then(asArray), []);
   const conversations = state.data ?? [];
   const unread = conversations.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
-  if (state.loading) return <Loading label="Loading inbox…" />;
+  if (state.loading) return <Loading label="Loading chat…" />;
   if (state.error) return <ErrorBox message={state.error} onRetry={state.reload} />;
   return (
     <>
       <PageHeader
         eyebrow="Messages"
-        title="Inbox"
-        description={unread ? `${plural(unread, 'unread message')} from your teachers.` : 'One chat per teacher — quiz and assignment questions all live here.'}
+        title="Chat"
+        description={unread
+          ? `${plural(unread, 'unread message')} waiting for you.`
+          : isTeacher
+            ? 'One chat per student — help questions from quizzes and assignments land here with context.'
+            : 'One chat per teacher — quiz and assignment questions all live here.'}
       />
       <ConversationList conversations={conversations} />
     </>
@@ -117,8 +123,8 @@ export function ChatPage() {
   return (
     <section className="page-narrow chat-page">
       <PageHeader
-        backTo={user?.role === 'Teacher' ? '/teacher/inbox' : '/inbox'}
-        backLabel="Back to inbox"
+        backTo={user?.role === 'Teacher' ? '/teacher/chat' : '/chat'}
+        backLabel="Back to chat"
         eyebrow={conversation.courseTitle ?? 'Conversation'}
         title={partner}
         description="One chat per person — context chips show which quiz or assignment each message is about."

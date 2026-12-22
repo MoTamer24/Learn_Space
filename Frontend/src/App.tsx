@@ -17,7 +17,7 @@ import {
   TeachersPage,
   TodoPage,
 } from './pages/Student';
-import { ChatPage, StudentInboxPage } from './pages/Messages';
+import { ChatListPage, ChatPage } from './pages/Messages';
 import { AssignmentFormPage, CourseFormPage, GradingPage, LectureFormPage, LectureManagePage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherCoursesPage, TeacherDashboard } from './pages/Teacher';
 import {
   TeacherAssignmentDetailPage,
@@ -68,7 +68,8 @@ export default function App() {
             <Route path="/teachers/:id" element={student(<TeacherSpacePage />)} />
             <Route path="/my-courses" element={student(<MyCoursesPage />)} />
             <Route path="/todo" element={student(<TodoPage />)} />
-            <Route path="/inbox" element={student(<StudentInboxPage />)} />
+            <Route path="/chat" element={student(<ChatListPage />)} />
+            <Route path="/inbox" element={<Navigate to="/chat" replace />} />
             <Route path="/messages/:id" element={<ChatPage />} />
             <Route path="/grades" element={student(<GradesPage />)} />
             <Route path="/courses/:id" element={<CourseDetailPage />} />
@@ -99,6 +100,7 @@ export default function App() {
             <Route path="/teacher/assignments/:id" element={teacher(<TeacherAssignmentDetailPage />)} />
             <Route path="/teacher/assignments/:id/submissions/:submissionId" element={teacher(<TeacherSubmissionPage />)} />
             <Route path="/teacher/inbox" element={teacher(<TeacherInboxPage />)} />
+            <Route path="/teacher/chat" element={teacher(<ChatListPage />)} />
             <Route path="/teacher/students" element={teacher(<StudentsPage />)} />
             <Route path="/teacher/grading" element={teacher(<GradingPage />)} />
           </Route>
