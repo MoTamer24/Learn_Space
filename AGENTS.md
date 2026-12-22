@@ -79,7 +79,7 @@ make build   # backend + frontend build (auto-installs frontend deps if lockfile
 | Language | English UI for now. Arabic/RTL later. |
 | Topics | Teacher-approved/static topics per course, not freely AI-generated per item. |
 | Schedule conflicts | Teacher timetable/conflict warnings are **later** (see later list), not base scope. |
-| Design system | "Ink + ember": deep navy sidebar, warm background with gradient washes, orange→red primary actions, per-area accents (quizzes violet, assignments orange, lectures teal, inbox blue, chat cyan, danger red), gradient KPI/course/week/chat elements. Professional and modern, readable contrast, responsive. |
+| Design system | Calm slate/indigo primary with diverse muted accents (quizzes violet, assignments amber, lectures teal, inbox sky, chat teal, danger rose), soft gradient washes and KPI/course/week/chat elements. Orange/red are reserved for warnings/danger, not everyday actions — Mohamed found the hot orange look too much. Professional and modern, readable contrast, responsive. |
 
 ## Backend conventions
 
