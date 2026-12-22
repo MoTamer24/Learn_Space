@@ -135,7 +135,34 @@ public class TeacherInboxItem
     public Guid? AttemptId { get; set; }
     public Guid? SubmissionId { get; set; }
     public Guid? QuestionId { get; set; }
+    public Guid? ConversationId { get; set; }
     public bool IsRead { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class Conversation
+{
+    public Guid Id { get; set; }
+    public Guid TeacherUserId { get; set; }
+    public Guid StudentUserId { get; set; }
+    public Guid CourseId { get; set; }
+    public Guid? QuizId { get; set; }
+    public Guid? AssignmentId { get; set; }
+    public string ContextTitle { get; set; } = "";
+    public DateTime LastMessageAt { get; set; } = DateTime.UtcNow;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class ConversationMessage
+{
+    public Guid Id { get; set; }
+    public Guid ConversationId { get; set; }
+    public Guid SenderUserId { get; set; }
+    public string Body { get; set; } = "";
+    public bool ReadByTeacher { get; set; }
+    public bool ReadByStudent { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

@@ -149,7 +149,8 @@ public record SubmissionDto(
     decimal MaxPoints,
     string Feedback,
     DateTime? GradedAt,
-    string DownloadUrl);
+    string DownloadUrl,
+    string? GroupName = null);
 
 public record AssignmentDto(
     Guid Id,

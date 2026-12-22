@@ -215,12 +215,19 @@ public class AssignmentService(
         var assignment = await db.Assignments.AsNoTracking().SingleAsync(a => a.Id == submission.AssignmentId, ct);
         var course = await db.Courses.AsNoTracking().SingleAsync(c => c.Id == assignment.CourseId, ct);
         var student = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == submission.StudentUserId, ct);
+        var groupId = await db.Enrollments.AsNoTracking()
+            .Where(e => e.CourseId == course.Id && e.StudentUserId == submission.StudentUserId)
+            .Select(e => (Guid?)e.GroupId).SingleOrDefaultAsync(ct);
+        var groupName = groupId.HasValue
+            ? await db.StudyGroups.AsNoTracking().Where(g => g.Id == groupId.Value)
+                .Select(g => g.Name).SingleOrDefaultAsync(ct)
+            : null;
         return new SubmissionDto(
             submission.Id, assignment.Id, course.Id, course.Title, assignment.Title,
             submission.StudentUserId, student?.DisplayName ?? "", student?.Email ?? "",
             submission.FileName, submission.ContentType, submission.SizeBytes, submission.Note,
             submission.SubmittedAt, submission.IsLate, submission.Status, submission.Score,
             assignment.MaxPoints, submission.Feedback, submission.GradedAt,
-            $"/api/submissions/{submission.Id}/download");
+            $"/api/submissions/{submission.Id}/download", groupName);
     }
 }

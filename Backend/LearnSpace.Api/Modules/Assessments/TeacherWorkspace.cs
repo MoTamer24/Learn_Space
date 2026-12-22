@@ -16,7 +16,7 @@ public record InboxItemDto(
     Guid CourseId, string CourseTitle, string? GroupName,
     Guid StudentUserId, string StudentName,
     Guid? QuizId, Guid? AssignmentId, Guid? AttemptId, Guid? SubmissionId, Guid? QuestionId,
-    bool IsRead, DateTime CreatedAt);
+    bool IsRead, DateTime CreatedAt, Guid? ConversationId = null);
 
 public record TeacherQuizSummaryDto(
     Guid Id, Guid CourseId, string CourseTitle, string Title, AssessmentStatus Status,
@@ -43,12 +43,11 @@ public record QuizAnalyticsDto(
 public record TeacherAssignmentSummaryDto(
     Guid Id, Guid CourseId, string CourseTitle, string Title, AssessmentStatus Status,
     DateTime? DueAt, decimal MaxPoints, int EnrolledCount, int SubmittedCount, int GradedCount);
-public record SubmissionWithGroupDto(SubmissionDto Submission, string? GroupName);
 public record AssignmentDetailDto(
     AssignmentDto Assignment, int EnrolledCount, int SubmittedCount, int GradedCount,
-    List<SubmissionWithGroupDto> Submissions);
+    List<SubmissionDto> Submissions);
 
-public class InboxService(AppDbContext db, EnrollmentService access)
+public class InboxService(AppDbContext db, EnrollmentService access, ChatService chat)
 {
     public async Task NotifyQuizSubmittedAsync(QuizAttempt attempt, CancellationToken ct = default)
     {
@@ -162,13 +161,16 @@ public class InboxService(AppDbContext db, EnrollmentService access)
         Guid? submissionId = null, Guid? questionId = null, CancellationToken ct = default)
     {
         var (studentName, group) = await StudentContextAsync(studentUserId, courseId, ct);
+        var conversation = await chat.OpenOrCreateAsync(
+            teacherId, studentUserId, courseId, quizId, assignmentId, title, message, senderIsTeacher: false, ct);
         var item = new TeacherInboxItem
         {
             TeacherUserId = teacherId, StudentUserId = studentUserId, CourseId = courseId,
             GroupId = group?.Id, Type = InboxItemType.HelpRequest,
             Title = $"{studentName}: {title}", Message = message,
             QuizId = quizId, AssignmentId = assignmentId, AttemptId = attemptId,
-            SubmissionId = submissionId, QuestionId = questionId
+            SubmissionId = submissionId, QuestionId = questionId,
+            ConversationId = conversation.Id
         };
         db.TeacherInboxItems.Add(item);
         await db.SaveChangesAsync(ct);
@@ -207,7 +209,7 @@ public class InboxService(AppDbContext db, EnrollmentService access)
             i.GroupId.HasValue ? groups.GetValueOrDefault(i.GroupId.Value) : null,
             i.StudentUserId, students.GetValueOrDefault(i.StudentUserId, ""),
             i.QuizId, i.AssignmentId, i.AttemptId, i.SubmissionId, i.QuestionId,
-            i.IsRead, i.CreatedAt)).ToList();
+            i.IsRead, i.CreatedAt, i.ConversationId)).ToList();
     }
 }
 
@@ -326,14 +328,12 @@ public class TeacherWorkspaceService(
         var dto = (await assignments.ListForCourseAsync(teacherId, assignment.CourseId, ct))
             .Single(a => a.Id == assignmentId);
         var submissions = await assignments.ListSubmissionsAsync(teacherId, assignmentId, ct);
-        var groups = await GroupNamesByStudentAsync(assignment.CourseId, ct);
         var enrolled = await db.Enrollments.CountAsync(
             e => e.CourseId == assignment.CourseId && e.Status == EnrollmentStatus.Active, ct);
         return new AssignmentDetailDto(
             dto, enrolled, submissions.Count,
             submissions.Count(s => s.Status == SubmissionStatus.Graded),
-            submissions.Select(s => new SubmissionWithGroupDto(
-                s, groups.GetValueOrDefault(s.StudentUserId))).ToList());
+            submissions);
     }
 
     private async Task<List<QuizStudentResultDto>> StudentResultsAsync(

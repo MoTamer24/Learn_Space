@@ -17,6 +17,7 @@ import {
   TeachersPage,
   TodoPage,
 } from './pages/Student';
+import { ChatPage, StudentInboxPage } from './pages/Messages';
 import { CourseFormPage, GradingPage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherCoursesPage, TeacherDashboard } from './pages/Teacher';
 import {
   TeacherAssignmentDetailPage,
@@ -67,8 +68,13 @@ export default function App() {
             <Route path="/teachers/:id" element={student(<TeacherSpacePage />)} />
             <Route path="/my-courses" element={student(<MyCoursesPage />)} />
             <Route path="/todo" element={student(<TodoPage />)} />
+            <Route path="/inbox" element={student(<StudentInboxPage />)} />
+            <Route path="/messages/:id" element={<ChatPage />} />
             <Route path="/grades" element={student(<GradesPage />)} />
             <Route path="/courses/:id" element={<CourseDetailPage />} />
+            <Route path="/courses/:id/lectures" element={<CourseDetailPage />} />
+            <Route path="/courses/:id/quizzes" element={<CourseDetailPage />} />
+            <Route path="/courses/:id/assignments" element={<CourseDetailPage />} />
             <Route path="/courses/:courseId/lectures/:lectureId" element={<LecturePage />} />
             <Route path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentPage />} />
             <Route path="/quizzes/:id" element={<QuizPage />} />
@@ -80,6 +86,8 @@ export default function App() {
             <Route path="/teacher/courses/:id/manage" element={teacher(<ManageCoursePage />)} />
             <Route path="/teacher/courses/:id/students" element={teacher(<StudentsPage />)} />
             <Route path="/teacher/courses/:courseId/quizzes/new" element={teacher(<QuizBuilderPage />)} />
+            <Route path="/teacher/courses/:courseId/assignments/new" element={teacher(<ManageCoursePage initialTab="assignments" />)} />
+            <Route path="/teacher/courses/:courseId/lectures/new" element={teacher(<ManageCoursePage initialTab="lectures" />)} />
             <Route path="/teacher/quizzes/:id/edit" element={teacher(<QuizBuilderPage />)} />
             <Route path="/teacher/courses" element={teacher(<TeacherCoursesPage />)} />
             <Route path="/teacher/quizzes" element={teacher(<TeacherQuizzesPage />)} />

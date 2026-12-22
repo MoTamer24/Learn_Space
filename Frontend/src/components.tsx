@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { API_BASE, get, resolveUrl, type Dto } from './api';
 import { useAuth } from './auth';
@@ -21,6 +21,7 @@ const STUDENT_NAV = [
   { to: '/my-courses', label: 'My Courses', icon: '▤' },
   { to: '/todo', label: 'To do', icon: '☷' },
   { to: '/grades', label: 'Grades', icon: '✓' },
+  { to: '/inbox', label: 'Inbox', icon: '✉' },
   { to: '/profile', label: 'Profile', icon: '◉' },
 ];
 
@@ -36,7 +37,7 @@ const TEACHER_NAV = [
 
 const PAGE_TITLES: Record<string, string> = {
   '/student': 'Dashboard', '/explore': 'Explore courses', '/teachers': 'Teachers', '/my-courses': 'My courses',
-  '/todo': 'To do', '/grades': 'Grades', '/profile': 'Profile', '/teacher': 'Teacher dashboard',
+  '/todo': 'To do', '/grades': 'Grades', '/inbox': 'Inbox', '/profile': 'Profile', '/teacher': 'Teacher dashboard',
   '/teacher/setup': 'Teacher setup', '/teacher/courses': 'Courses', '/teacher/courses/new': 'Add course', '/teacher/quizzes': 'Quizzes',
   '/teacher/assignments': 'Assignments', '/teacher/inbox': 'Inbox', '/teacher/students': 'Students', '/teacher/grading': 'Grading',
 };
@@ -48,14 +49,23 @@ export function AppLayout() {
   const nav = user?.role === 'Teacher' ? TEACHER_NAV : STUDENT_NAV;
   const [unread, setUnread] = useState(0);
   useEffect(() => {
-    if (user?.role !== 'Teacher') return;
+    if (!user) return;
     let cancelled = false;
-    get<Dto[]>('/teacher/inbox')
-      .then((items) => { if (!cancelled) setUnread(asArray(items).filter((i) => !i.isRead).length); })
+    const conversations = get<Dto[]>('/conversations').then(asArray).catch(() => []);
+    const notifications = user.role === 'Teacher'
+      ? get<Dto[]>('/teacher/inbox').then(asArray).catch(() => [])
+      : Promise.resolve([]);
+    Promise.all([conversations, notifications])
+      .then(([chats, items]) => {
+        if (cancelled) return;
+        const chatUnread = chats.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
+        const noticeUnread = items.filter((i) => !i.isRead && !String(i.type ?? '').toLowerCase().includes('help')).length;
+        setUnread(chatUnread + noticeUnread);
+      })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [user?.role, location.pathname]);
-  const pageTitle = PAGE_TITLES[location.pathname] ?? (location.pathname.startsWith('/courses/') ? 'Course' : location.pathname.startsWith('/quizzes/') ? 'Quiz' : location.pathname.startsWith('/teacher/') ? 'Teaching' : 'LearnSpace');
+  }, [user?.id, user?.role, location.pathname]);
+  const pageTitle = PAGE_TITLES[location.pathname] ?? (location.pathname.startsWith('/courses/') ? 'Course' : location.pathname.startsWith('/messages/') ? 'Messages' : location.pathname.startsWith('/quizzes/') ? 'Quiz' : location.pathname.startsWith('/teacher/') ? 'Teaching' : 'LearnSpace');
 
   return (
     <div className="app-shell">
@@ -68,7 +78,7 @@ export function AppLayout() {
             <NavLink key={item.to} to={item.to} end={item.to === '/student' || item.to === '/teacher'} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
               <span className="sidebar-icon" aria-hidden="true">{item.icon}</span>
               <span className="sidebar-label">{item.label}</span>
-              {item.to === '/teacher/inbox' && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</span>}
+              {(item.to === '/teacher/inbox' || item.to === '/inbox') && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</span>}
             </NavLink>
           ))}
         </nav>
@@ -99,6 +109,60 @@ export function AppLayout() {
         <main className="container app-content" id="main-content">
           <Outlet />
         </main>
+      </div>
+    </div>
+  );
+}
+
+export function Modal({
+  title,
+  description,
+  onClose,
+  children,
+}: {
+  title: string;
+  description?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusable = () => Array.from(panel?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    ) ?? []);
+    (focusable()[0] ?? panel)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Tab') return;
+      const items = focusable();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+      previous?.focus?.();
+    };
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={panelRef} className="modal-panel" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+        <div className="modal-head">
+          <div>
+            <h2 id={titleId}>{title}</h2>
+            {description && <p className="muted">{description}</p>}
+          </div>
+          <button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>×</button>
+        </div>
+        {children}
       </div>
     </div>
   );
@@ -441,4 +505,47 @@ export function WeekView({ entries, title = 'This week', emptyText = 'No schedul
       )}
     </section>
   );
+}
+
+
+export function ListControls({
+  search, onSearch, status, onStatus, statuses, sort, onSort, placeholder = 'Search by title',
+}: {
+  search: string; onSearch: (v: string) => void;
+  status: string; onStatus: (v: string) => void; statuses: [string, string][];
+  sort: string; onSort: (v: string) => void; placeholder?: string;
+}) {
+  return (
+    <div className="filter-bar card list-controls">
+      <Field label="Search"><input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder={placeholder} /></Field>
+      <Field label="Status">
+        <select value={status} onChange={(e) => onStatus(e.target.value)}>
+          <option value="">All statuses</option>
+          {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </Field>
+      <Field label="Sort by">
+        <select value={sort} onChange={(e) => onSort(e.target.value)}>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="due">Due / scheduled soonest</option>
+          <option value="title">Title A–Z</option>
+          <option value="status">Status</option>
+        </select>
+      </Field>
+    </div>
+  );
+}
+
+export function sortAndFilterItems(items: Dto[], search: string, status: string, sort: string, dateKey: string): Dto[] {
+  const filtered = items.filter((item) =>
+    (!search || `${item.title ?? ''} ${item.description ?? ''} ${item.instructions ?? ''}`.toLowerCase().includes(search.toLowerCase())) &&
+    (!status || String(item.status ?? '') === status));
+  return [...filtered].sort((a, b) => {
+    if (sort === 'title') return String(a.title ?? '').localeCompare(String(b.title ?? ''));
+    if (sort === 'status') return String(a.status ?? '').localeCompare(String(b.status ?? ''));
+    const ad = new Date(a[dateKey] ?? a.createdAt ?? 0).getTime() || 0;
+    const bd = new Date(b[dateKey] ?? b.createdAt ?? 0).getTime() || 0;
+    return sort === 'oldest' || sort === 'due' ? ad - bd : bd - ad;
+  });
 }

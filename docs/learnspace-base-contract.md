@@ -73,3 +73,9 @@ Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, dura
 - `GET /api/teacher/assignments` and `GET /api/teacher/assignments/{id}` — assignment list/detail with enrolled/submitted/graded counts and submissions with group.
 - Teacher inbox: `GET /api/teacher/inbox`, `POST /api/teacher/inbox/{id}/read`, `POST /api/teacher/inbox/read-all`. Quiz/assignment submissions create inbox items automatically.
 - Student help notes: `POST /api/quizzes/{id}/help` (`{message, questionId?}`) and `POST /api/assignments/{id}/help` (`{message}`) create a help-request inbox item for the course teacher.
+
+## Mini chat (2026-12-22)
+
+- `GET /api/conversations`, `POST /api/conversations`, `GET /api/conversations/{id}` (marks read), `POST /api/conversations/{id}/messages`.
+- A student help note opens/reuses a conversation with the course teacher in that quiz/assignment context and posts the note as the first message; the teacher inbox item carries `conversationId`.
+- Assignment detail submissions are flat `SubmissionDto[]` including `groupName`.

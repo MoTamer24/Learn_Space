@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, downloadFile, fetchObjectUrl, get, post, put, query, resolveUrl, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
-import { CourseCard, Empty, ErrorBox, Field, Loading, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag, WeekView } from '../components';
+import { CourseCard, Empty, ErrorBox, Field, KpiCard, Loading, Modal, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag, WeekView } from '../components';
 import { useAction, useAsync } from '../hooks';
 import {
   asArray,
@@ -82,49 +82,64 @@ function TodoList({ items, compact = false }: { items: Dto[]; compact?: boolean 
   );
 }
 
-function HelpForm({ endpoint, questions, contextLabel }: { endpoint: string; questions?: Dto[]; contextLabel: string }) {
+function HelpButton({ endpoint, questions, contextLabel }: { endpoint: string; questions?: Dto[]; contextLabel: string }) {
   const action = useAction();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [questionId, setQuestionId] = useState('');
   return (
-    <section className="panel-card help-card" aria-labelledby="help-heading">
-      <h2 id="help-heading">Ask your teacher</h2>
-      <p className="muted">Stuck on {contextLabel}? Send a short note and your teacher will see it in their inbox.</p>
-      <Notice error={action.error} notice={action.notice} />
-      <form
-        className="form-stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!message.trim()) return;
-          void action.run(async () => {
-            await post(endpoint, questionId ? { message: message.trim(), questionId } : { message: message.trim() });
-            setMessage('');
-            setQuestionId('');
-          }, 'Sent to your teacher.');
-        }}
-      >
-        {questions && questions.length > 0 && (
-          <Field label="About which question? (optional)">
-            <select value={questionId} onChange={(e) => setQuestionId(e.target.value)}>
-              <option value="">General question</option>
-              {questions.map((q, i) => (
-                <option key={q.questionId ?? q.id ?? i} value={q.questionId ?? q.id}>
-                  Question {i + 1}: {String(q.prompt ?? '').slice(0, 80)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-        <Field label="I don't understand…">
-          <textarea rows={3} required value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write what is confusing you…" />
-        </Field>
-        <div className="form-actions">
-          <button type="submit" className="btn btn-outline" disabled={action.busy || !message.trim()}>
-            {action.busy ? 'Sending…' : 'Send to teacher'}
-          </button>
-        </div>
-      </form>
-    </section>
+    <div className="help-button-row">
+      <button type="button" className="btn btn-outline" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        ? Ask your teacher — I don’t understand
+      </button>
+      {open && (
+        <Modal
+          title="Ask your teacher"
+          description={`Stuck on ${contextLabel}? This starts a private conversation in your inbox.`}
+          onClose={() => setOpen(false)}
+        >
+          <Notice error={action.error} notice={action.notice} />
+          <form
+            className="form-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!message.trim()) return;
+              void action.run(async () => {
+                const result = await post<Dto>(endpoint, questionId ? { message: message.trim(), questionId } : { message: message.trim() });
+                setMessage('');
+                setQuestionId('');
+                setOpen(false);
+                if (result?.conversationId) navigate(`/messages/${result.conversationId}`);
+                else navigate('/inbox');
+              });
+            }}
+          >
+            {questions && questions.length > 0 && (
+              <Field label="About which question? (optional)">
+                <select value={questionId} onChange={(e) => setQuestionId(e.target.value)}>
+                  <option value="">General question</option>
+                  {questions.map((q, i) => (
+                    <option key={q.questionId ?? q.id ?? i} value={q.questionId ?? q.id}>
+                      Question {i + 1}: {String(q.prompt ?? '').slice(0, 80)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="I don't understand…">
+              <textarea rows={4} required autoFocus value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write what is confusing you…" />
+            </Field>
+            <div className="form-actions">
+              <button type="button" className="btn btn-outline" onClick={() => setOpen(false)}>Cancel</button>
+              <button type="submit" className="btn" disabled={action.busy || !message.trim()}>
+                {action.busy ? 'Sending…' : 'Send to teacher'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -400,8 +415,15 @@ export function CourseDetailPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const section = location.pathname.endsWith('/lectures') ? 'lectures'
+    : location.pathname.endsWith('/quizzes') ? 'quizzes'
+    : location.pathname.endsWith('/assignments') ? 'assignments' : 'overview';
   const action = useAction();
   const [groupId, setGroupId] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState('newest');
 
   const detail = useAsync(async () => {
     const course = await get<Dto>(`/courses/${id}`);
@@ -439,6 +461,47 @@ export function CourseDetailPage() {
       detail.reload();
     }, 'You are enrolled. Welcome aboard!');
 
+  const applyListControls = (items: Dto[], dateKey: string) => {
+    const filtered = items.filter((item) =>
+      (!search || `${item.title ?? ''} ${item.description ?? ''}`.toLowerCase().includes(search.toLowerCase())) &&
+      (!statusFilter || String(item.mySubmission?.status ?? item.myAttempt?.status ?? (item.maxPoints !== undefined && !item.mySubmission ? 'NotSubmitted' : item.questionCount !== undefined && !item.myAttempt ? 'NotStarted' : item.status ?? '')) === statusFilter));
+    return [...filtered].sort((a, b) => {
+      if (sort === 'title') return String(a.title ?? '').localeCompare(String(b.title ?? ''));
+      if (sort === 'status') return String(a.mySubmission?.status ?? a.myAttempt?.status ?? a.status ?? '').localeCompare(String(b.mySubmission?.status ?? b.myAttempt?.status ?? b.status ?? ''));
+      const ad = new Date(a[dateKey] ?? a.createdAt ?? 0).getTime() || 0;
+      const bd = new Date(b[dateKey] ?? b.createdAt ?? 0).getTime() || 0;
+      return sort === 'oldest' || sort === 'due' ? ad - bd : bd - ad;
+    });
+  };
+  const lectures = applyListControls(detail.data?.lectures ?? [], 'scheduledAt');
+  const quizzes = applyListControls(detail.data?.quizzes ?? [], 'dueAt');
+  const assignments = applyListControls(detail.data?.assignments ?? [], 'dueAt');
+  const upcoming: Dto[] = [
+    ...assignments.filter((a) => !a.mySubmission).map((a) => ({ ...a, kind: 'Assignment', href: `/courses/${id}/assignments/${a.id}` })),
+    ...quizzes.filter((q) => !q.myAttempt || q.myAttempt.status === 'InProgress').map((q) => ({ ...q, kind: 'Quiz', href: `/quizzes/${q.id}` })),
+  ].sort((a: Dto, b: Dto) => new Date(a.dueAt ?? '9999-12-31').getTime() - new Date(b.dueAt ?? '9999-12-31').getTime()).slice(0, 5);
+  const nextLecture = (detail.data?.lectures ?? []).find((l) => !l.isCompleted) ?? (detail.data?.lectures ?? [])[0];
+  const listControls = (statuses: [string, string][]) => (
+    <div className="filter-bar card list-controls">
+      <Field label="Search"><input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by title" /></Field>
+      <Field label="Status">
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="">All statuses</option>
+          {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </Field>
+      <Field label="Sort by">
+        <select value={sort} onChange={(e) => setSort(e.target.value)}>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="due">Due / scheduled soonest</option>
+          <option value="title">Title A–Z</option>
+          <option value="status">Status</option>
+        </select>
+      </Field>
+    </div>
+  );
+
   return (
     <>
       <PageHeader
@@ -467,6 +530,15 @@ export function CourseDetailPage() {
       )}
 
       <Notice error={action.error} notice={action.notice} />
+
+      {detail.data?.canSeeContent && (
+        <nav className="manage-tabs course-tabs" aria-label="Course sections">
+          <NavLink end to={`/courses/${id}`} className={({ isActive }) => isActive ? 'active' : ''}>Overview</NavLink>
+          <NavLink to={`/courses/${id}/lectures`} className={({ isActive }) => isActive ? 'active' : ''}>Lectures ({detail.data.lectures.length})</NavLink>
+          <NavLink to={`/courses/${id}/quizzes`} className={({ isActive }) => isActive ? 'active' : ''}>Quizzes ({detail.data.quizzes.length})</NavLink>
+          <NavLink to={`/courses/${id}/assignments`} className={({ isActive }) => isActive ? 'active' : ''}>Assignments ({detail.data.assignments.length})</NavLink>
+        </nav>
+      )}
 
       {isOwner && (
         <p className="card-actions">
@@ -506,11 +578,52 @@ export function CourseDetailPage() {
 
       {detail.data?.canSeeContent ? (
         <>
+          {section === 'overview' && (
+            <>
+              <section className="kpi-grid section-gap" aria-label="Course summary">
+                <KpiCard label="Progress" value={`${Math.round(course.progressPercent ?? 0)}%`} hint={`${detail.data.lectures.filter((l) => l.isCompleted).length} of ${detail.data.lectures.length} lectures completed`} tone="blue" />
+                <KpiCard label="Lectures" value={detail.data.lectures.length} />
+                <KpiCard label="Quizzes" value={detail.data.quizzes.length} hint={`${detail.data.quizzes.filter((q) => q.myAttempt?.status === 'Graded').length} completed`} />
+                <KpiCard label="Assignments" value={detail.data.assignments.length} hint={`${detail.data.assignments.filter((a) => a.mySubmission).length} submitted`} />
+              </section>
+              <div className="dashboard-top-grid section-gap">
+                <section className="panel-card">
+                  <div className="section-heading"><h2>Continue learning</h2></div>
+                  {nextLecture ? (
+                    <>
+                      <p><strong>{nextLecture.title}</strong></p>
+                      {nextLecture.description && <p className="muted">{nextLecture.description}</p>}
+                      <Link className="btn" to={`/courses/${id}/lectures/${nextLecture.id}`}>{nextLecture.isCompleted ? 'Review lecture' : 'Continue lecture'} →</Link>
+                    </>
+                  ) : <p className="muted">No lectures have been added yet.</p>}
+                </section>
+                <section className="panel-card">
+                  <div className="section-heading"><h2>Upcoming work</h2><Link className="view-all" to="/todo">To do →</Link></div>
+                  {upcoming.length ? (
+                    <ul className="upcoming-list">
+                      {upcoming.map((item) => (
+                        <li key={`${item.kind}-${item.id}`}>
+                          <Link className="todo-item" to={item.href}>
+                            <span className={`todo-type ${item.kind === 'Quiz' ? 'todo-type-quiz' : 'todo-type-assignment'}`} aria-hidden="true">{item.kind === 'Quiz' ? '?' : '✓'}</span>
+                            <span className="todo-main"><strong>{item.title}</strong><small>{item.kind} · {dueLabel(item.dueAt).text}</small></span>
+                            <span className="task-arrow" aria-hidden="true">→</span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="muted">Nothing upcoming. You are all caught up in this course.</p>}
+                </section>
+              </div>
+            </>
+          )}
+
+          {section === 'lectures' && (<>
+          {listControls([['Published', 'Published'], ['Draft', 'Draft']])}
           <section className="section-gap" aria-labelledby="lectures-heading">
             <h2 id="lectures-heading">Lectures</h2>
-            {detail.data.lectures.length ? (
+            {lectures.length ? (
               <div className="lecture-list">
-                {detail.data.lectures.map((lecture) => (
+                {lectures.map((lecture) => (
                   <Link key={lecture.id} className="lecture-card" to={`/courses/${id}/lectures/${lecture.id}`}>
                     <span className="lecture-card-head">
                       <strong>{lecture.title}</strong>
@@ -528,15 +641,18 @@ export function CourseDetailPage() {
                 ))}
               </div>
             ) : (
-              <p className="muted">No lectures have been added yet.</p>
+              <p className="muted">{detail.data.lectures.length ? 'No lectures match these filters.' : 'No lectures have been added yet.'}</p>
             )}
           </section>
+          </>)}
 
+          {section === 'assignments' && (<>
+          {listControls([['NotSubmitted', 'Not submitted'], ['Submitted', 'Submitted'], ['Graded', 'Graded'], ['Published', 'Published'], ['Draft', 'Draft']])}
           <section className="card card-body section-gap" aria-labelledby="assignments-heading">
             <h2 id="assignments-heading">Assignments</h2>
-            {detail.data.assignments.length ? (
+            {assignments.length ? (
               <div className="course-item-list">
-                {detail.data.assignments.map((assignment) => (
+                {assignments.map((assignment) => (
                   <article key={assignment.id} className="course-content-item">
                     <span className="tag tag-blue">Assignment</span>
                     <h3>{assignment.title}</h3>
@@ -552,15 +668,18 @@ export function CourseDetailPage() {
                 ))}
               </div>
             ) : (
-              <p className="muted">No assignments yet.</p>
+              <p className="muted">{detail.data.assignments.length ? 'No assignments match these filters.' : 'No assignments yet.'}</p>
             )}
           </section>
+          </>)}
 
+          {section === 'quizzes' && (<>
+          {listControls([['NotStarted', 'Not started'], ['InProgress', 'In progress'], ['Graded', 'Graded'], ['Published', 'Published'], ['Draft', 'Draft']])}
           <section className="card card-body section-gap" aria-labelledby="quizzes-heading">
             <h2 id="quizzes-heading">Quizzes</h2>
-            {detail.data.quizzes.length ? (
+            {quizzes.length ? (
               <div className="course-item-list">
-                {detail.data.quizzes.map((quiz) => (
+                {quizzes.map((quiz) => (
                   <article key={quiz.id} className="course-content-item">
                     <span className="tag">Quiz</span>
                     <h3>{quiz.title}</h3>
@@ -576,9 +695,10 @@ export function CourseDetailPage() {
                 ))}
               </div>
             ) : (
-              <p className="muted">No quizzes yet.</p>
+              <p className="muted">{detail.data.quizzes.length ? 'No quizzes match these filters.' : 'No quizzes yet.'}</p>
             )}
           </section>
+          </>)}
         </>
       ) : (
         user?.role === 'Student' && <p className="muted section-gap">Enroll to watch lectures, open resources, and take quizzes.</p>
@@ -1000,7 +1120,6 @@ export function QuizPage() {
       )}
 
       {attempt && isSubmitted && <AttemptResult attempt={attempt} quiz={quiz} />}
-      <HelpForm endpoint={`/quizzes/${id}/help`} questions={asArray(quiz.questions).length ? asArray(quiz.questions) : questions} contextLabel="this quiz" />
 
       {attempt && !isSubmitted && (
         <form
@@ -1091,6 +1210,7 @@ export function QuizPage() {
           </div>
         </form>
       )}
+      <HelpButton endpoint={`/quizzes/${id}/help`} questions={asArray(quiz.questions).length ? asArray(quiz.questions) : questions} contextLabel="this quiz" />
     </section>
   );
 }
@@ -1173,7 +1293,6 @@ export function AssignmentPage() {
         </section>
       )}
 
-      {user?.role === 'Student' && <HelpForm endpoint={`/assignments/${assignmentId}/help`} contextLabel="this assignment" />}
       {user?.role === 'Student' && (
         <section className="card card-body section-gap">
           <h2>{submission ? 'Replace submission' : 'Submit your work'}</h2>
@@ -1206,6 +1325,7 @@ export function AssignmentPage() {
           </form>
         </section>
       )}
+      {user?.role === 'Student' && <HelpButton endpoint={`/assignments/${assignmentId}/help`} contextLabel="this assignment" />}
     </section>
   );
 }

@@ -1,9 +1,10 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { downloadFile, get, post, type Dto } from '../api';
-import { Empty, ErrorBox, Field, KpiCard, Loading, Meter, Notice, PageHeader, StatusTag } from '../components';
+import { downloadFile, fetchBlob, get, post, type Dto } from '../api';
+import { Empty, ErrorBox, Field, KpiCard, Loading, Meter, Modal, Notice, PageHeader, StatusTag } from '../components';
 import { useAction, useAsync } from '../hooks';
-import { asArray, dueLabel, formatDateTime, initials, plural } from '../utils';
+import { asArray, dueLabel, errorMessage, formatDateTime, initials, plural } from '../utils';
+import { ConversationList } from './Messages';
 
 function pct(value: unknown): string {
   return typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
@@ -45,6 +46,61 @@ function FilterBar({
   );
 }
 
+
+function AddToCourseButton({ kind }: { kind: 'quiz' | 'assignment' }) {
+  const [open, setOpen] = useState(false);
+  const [courseId, setCourseId] = useState('');
+  const navigate = useNavigate();
+  const state = useAsync(
+    () => open ? get<Dto[]>('/teachers/me/courses').then(asArray) : Promise.resolve([]),
+    [open],
+  );
+  const courses = state.data ?? [];
+  const label = kind === 'quiz' ? 'Add quiz' : 'Add assignment';
+  return (
+    <>
+      <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>+ {label}</button>
+      {open && (
+        <Modal title={label} description="Choose which course this belongs to first." onClose={() => setOpen(false)}>
+          {state.loading ? <Loading label="Loading your courses…" /> : state.error ? (
+            <ErrorBox message={state.error} onRetry={state.reload} />
+          ) : courses.length ? (
+            <form
+              className="form-stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!courseId) return;
+                setOpen(false);
+                navigate(kind === 'quiz'
+                  ? `/teacher/courses/${courseId}/quizzes/new`
+                  : `/teacher/courses/${courseId}/assignments/new`);
+              }}
+            >
+              <Field label="Course">
+                <select required autoFocus value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+                  <option value="">Choose a course…</option>
+                  {courses.map((course) => (
+                    <option key={course.id} value={course.id}>{course.title}{course.status ? ` · ${course.status}` : ''}</option>
+                  ))}
+                </select>
+              </Field>
+              <div className="form-actions">
+                <button type="button" className="btn btn-outline" onClick={() => setOpen(false)}>Cancel</button>
+                <button type="submit" className="btn" disabled={!courseId}>Continue</button>
+              </div>
+            </form>
+          ) : (
+            <Empty title="No courses yet">
+              <p className="muted">Create a course first, then add {kind === 'quiz' ? 'quizzes' : 'assignments'} to it.</p>
+              <Link className="btn" to="/teacher/courses/new">Add course</Link>
+            </Empty>
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+
 export function TeacherQuizzesPage() {
   const [search, setSearch] = useState('');
   const [course, setCourse] = useState('');
@@ -61,7 +117,7 @@ export function TeacherQuizzesPage() {
   if (state.error) return <ErrorBox message={state.error} onRetry={state.reload} />;
   return (
     <>
-      <PageHeader eyebrow="Teaching" title="Quizzes" description="Every quiz across your courses. Open one to see analytics and student attempts." />
+      <PageHeader eyebrow="Teaching" title="Quizzes" description="Every quiz across your courses. Open one to see analytics and student attempts." actions={<AddToCourseButton kind="quiz" />} />
       <FilterBar search={search} onSearch={setSearch} course={course} onCourse={setCourse} courses={courses} status={status} onStatus={setStatus} placeholder="Search quiz or course" />
       {filtered.length ? (
         <div className="work-list">
@@ -84,8 +140,8 @@ export function TeacherQuizzesPage() {
         </div>
       ) : (
         <Empty title={quizzes.length ? 'No quizzes match these filters' : 'No quizzes yet'}>
-          <p className="muted">{quizzes.length ? 'Try a different search, course, or status.' : 'Create a quiz from a course’s Manage page.'}</p>
-          <Link className="btn" to="/teacher/courses">Go to courses</Link>
+          <p className="muted">{quizzes.length ? 'Try a different search, course, or status.' : 'Use Add quiz and choose a course to create your first quiz.'}</p>
+          <AddToCourseButton kind="quiz" />
         </Empty>
       )}
     </>
@@ -281,7 +337,7 @@ export function TeacherAssignmentsPage() {
   if (state.error) return <ErrorBox message={state.error} onRetry={state.reload} />;
   return (
     <>
-      <PageHeader eyebrow="Teaching" title="Assignments" description="Every assignment across your courses. Open one to review submissions and grade." />
+      <PageHeader eyebrow="Teaching" title="Assignments" description="Every assignment across your courses. Open one to review submissions and grade." actions={<AddToCourseButton kind="assignment" />} />
       <FilterBar search={search} onSearch={setSearch} course={course} onCourse={setCourse} courses={courses} status={status} onStatus={setStatus} placeholder="Search assignment or course" />
       {filtered.length ? (
         <div className="work-list">
@@ -306,8 +362,8 @@ export function TeacherAssignmentsPage() {
         </div>
       ) : (
         <Empty title={assignments.length ? 'No assignments match these filters' : 'No assignments yet'}>
-          <p className="muted">{assignments.length ? 'Try a different search, course, or status.' : 'Create an assignment from a course’s Manage page.'}</p>
-          <Link className="btn" to="/teacher/courses">Go to courses</Link>
+          <p className="muted">{assignments.length ? 'Try a different search, course, or status.' : 'Use Add assignment and choose a course to create your first assignment.'}</p>
+          <AddToCourseButton kind="assignment" />
         </Empty>
       )}
     </>
@@ -368,6 +424,75 @@ export function TeacherAssignmentDetailPage() {
   );
 }
 
+
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'md', 'csv', 'json', 'xml', 'html', 'css', 'js', 'jsx', 'ts', 'tsx',
+  'cs', 'java', 'py', 'c', 'cpp', 'h', 'hpp', 'sql', 'sh', 'yml', 'yaml', 'log',
+]);
+
+function SubmissionPreview({ submission }: { submission: Dto }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const fileName = String(submission.fileName ?? 'submission');
+  const extension = fileName.split('.').pop()?.toLowerCase() ?? '';
+  const contentType = String(submission.contentType ?? '').toLowerCase();
+  const kind = extension === 'pdf' || contentType === 'application/pdf' ? 'pdf'
+    : contentType.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(extension) ? 'image'
+    : extension === 'docx' ? 'docx'
+    : contentType.startsWith('text/') || TEXT_EXTENSIONS.has(extension) ? 'text'
+    : 'unsupported';
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setLoading(true);
+    setError(null);
+    setText(null);
+    setUrl(null);
+    if (kind === 'unsupported' || !submission.id) {
+      setLoading(false);
+      return;
+    }
+    fetchBlob(`/submissions/${submission.id}/download`)
+      .then(async (blob) => {
+        if (cancelled) return;
+        if (kind === 'pdf' || kind === 'image') {
+          objectUrl = URL.createObjectURL(blob);
+          setUrl(objectUrl);
+        } else if (kind === 'docx') {
+          const mammoth = await import('mammoth');
+          const result = await mammoth.extractRawText({ arrayBuffer: await blob.arrayBuffer() });
+          if (!cancelled) setText(result.value || 'This document contains no readable text.');
+        } else {
+          const value = await blob.text();
+          if (!cancelled) setText(value.slice(0, 200_000));
+        }
+      })
+      .catch((err) => { if (!cancelled) setError(errorMessage(err)); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [submission.id, kind]);
+
+  if (loading) return <Loading label="Loading preview…" />;
+  if (error) return <ErrorBox message={`Preview could not be loaded. ${error}`} />;
+  if (kind === 'pdf' && url) return <iframe className="submission-preview-frame" src={url} title={`Preview of ${fileName}`} />;
+  if (kind === 'image' && url) return <img className="submission-preview-image" src={url} alt={`Submitted image ${fileName}`} />;
+  if ((kind === 'text' || kind === 'docx') && text !== null) {
+    return <pre className="submission-preview-text" aria-label={`Preview of ${fileName}`}>{text}</pre>;
+  }
+  return (
+    <div className="inline-empty">
+      <strong>Preview is not available for this file type.</strong>
+      <span>Download the file to open it on your device.</span>
+    </div>
+  );
+}
+
 export function TeacherSubmissionPage() {
   const { id, submissionId } = useParams();
   const action = useAction();
@@ -399,7 +524,7 @@ export function TeacherSubmissionPage() {
   };
 
   return (
-    <section className="page-narrow">
+    <section>
       <PageHeader
         backTo={`/teacher/assignments/${id}`} backLabel="Back to assignment"
         eyebrow={`${assignment.courseTitle ?? 'Course'} · ${assignment.title ?? 'Assignment'}`}
@@ -409,13 +534,18 @@ export function TeacherSubmissionPage() {
       />
       <Notice error={action.error} notice={action.notice} />
       <section className="panel-card">
-        <h2>Submitted file</h2>
-        <p>{submission.fileName ?? 'Submission file'}{typeof submission.sizeBytes === 'number' ? ` · ${Math.max(1, Math.round(submission.sizeBytes / 1024))} KB` : ''}</p>
-        {submission.note && <p className="submission-answer">{submission.note}</p>}
-        <button type="button" className="btn btn-outline" disabled={action.busy}
-          onClick={() => void action.run(() => downloadFile(`/submissions/${submission.id}/download`, submission.fileName ?? 'submission'))}>
-          Download file
-        </button>
+        <div className="section-heading">
+          <div>
+            <h2>Submitted file</h2>
+            <p className="muted">{submission.fileName ?? 'Submission file'}{typeof submission.sizeBytes === 'number' ? ` · ${Math.max(1, Math.round(submission.sizeBytes / 1024))} KB` : ''}</p>
+          </div>
+          <button type="button" className="btn btn-outline" disabled={action.busy}
+            onClick={() => void action.run(() => downloadFile(`/submissions/${submission.id}/download`, submission.fileName ?? 'submission'))}>
+            Download file
+          </button>
+        </div>
+        {submission.note && <p className="submission-answer"><strong>Student note:</strong> {submission.note}</p>}
+        <SubmissionPreview submission={submission} />
       </section>
       <form onSubmit={submit} className="card card-body form-stack section-gap">
         <h2>Grade</h2>
@@ -435,8 +565,11 @@ export function TeacherSubmissionPage() {
 }
 
 function inboxHref(item: Dto): string {
+  const type = String(item.type ?? '').toLowerCase();
+  if (type.includes('help') && item.conversationId) return `/messages/${item.conversationId}`;
   if (item.quizId && item.attemptId) return `/teacher/quizzes/${item.quizId}/attempts/${item.attemptId}`;
   if (item.assignmentId && item.submissionId) return `/teacher/assignments/${item.assignmentId}/submissions/${item.submissionId}`;
+  if (item.conversationId) return `/messages/${item.conversationId}`;
   if (item.quizId) return `/teacher/quizzes/${item.quizId}`;
   if (item.assignmentId) return `/teacher/assignments/${item.assignmentId}`;
   if (item.courseId) return `/teacher/courses/${item.courseId}/manage`;
@@ -450,14 +583,22 @@ function inboxKind(item: Dto): 'help' | 'submission' | 'other' {
 }
 
 export function TeacherInboxPage() {
-  const [filter, setFilter] = useState<'all' | 'submission' | 'help' | 'unread'>('all');
+  const [filter, setFilter] = useState<'all' | 'submission' | 'help' | 'unread' | 'chats'>('all');
   const action = useAction();
   const navigate = useNavigate();
-  const state = useAsync(() => get<Dto[]>('/teacher/inbox').then(asArray), []);
-  const items = state.data ?? [];
+  const state = useAsync(async () => {
+    const [items, conversations] = await Promise.all([
+      get<Dto[]>('/teacher/inbox').then(asArray),
+      get<Dto[]>('/conversations').then(asArray).catch(() => []),
+    ]);
+    return { items, conversations };
+  }, []);
+  const items = state.data?.items ?? [];
+  const conversations = state.data?.conversations ?? [];
   const unread = items.filter((i) => !i.isRead).length;
+  const chatUnread = conversations.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
   const filtered = items.filter((item) =>
-    filter === 'all' ? true : filter === 'unread' ? !item.isRead : inboxKind(item) === filter);
+    filter === 'all' ? true : filter === 'unread' ? !item.isRead : filter === 'chats' ? false : inboxKind(item) === filter);
 
   if (state.loading) return <Loading label="Loading inbox…" />;
   if (state.error) return <ErrorBox message={state.error} onRetry={state.reload} />;
@@ -473,7 +614,7 @@ export function TeacherInboxPage() {
     <>
       <PageHeader
         eyebrow="Teaching" title="Inbox"
-        description={unread ? `${plural(unread, 'unread item')} — submissions and student help requests.` : 'Submissions and student help requests appear here.'}
+        description={unread || chatUnread ? `${plural(unread + chatUnread, 'unread item')} — submissions, help requests, and student chats.` : 'Submissions, help requests, and student chats appear here.'}
         actions={unread > 0 ? (
           <button type="button" className="btn btn-outline" disabled={action.busy}
             onClick={() => void action.run(async () => { await post('/teacher/inbox/read-all', {}); state.reload(); }, 'All caught up.')}>
@@ -483,11 +624,13 @@ export function TeacherInboxPage() {
       />
       <Notice error={action.error} notice={action.notice} />
       <div className="segmented" role="tablist" aria-label="Inbox filters">
-        {([['all', `All (${items.length})`], ['unread', `Unread (${unread})`], ['submission', 'Submissions'], ['help', 'Help requests']] as const).map(([value, label]) => (
+        {([['all', `All (${items.length})`], ['unread', `Unread (${unread})`], ['submission', 'Submissions'], ['help', 'Help requests'], ['chats', `Chats (${conversations.length}${chatUnread ? ` · ${chatUnread} unread` : ''})`]] as const).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={filter === value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{label}</button>
         ))}
       </div>
-      {filtered.length ? (
+      {filter === 'chats' ? (
+        <ConversationList conversations={conversations} />
+      ) : filtered.length ? (
         <div className="inbox-list card">
           {filtered.map((item) => {
             const kind = inboxKind(item);
@@ -523,6 +666,18 @@ export function TeacherInboxPage() {
         <Empty title={items.length ? 'Nothing in this filter' : 'Inbox zero'}>
           <p className="muted">{items.length ? 'Try another filter.' : 'New submissions and help requests will appear here.'}</p>
         </Empty>
+      )}
+      {filter === 'all' && conversations.length > 0 && (
+        <section className="section-gap" aria-labelledby="teacher-chats-heading">
+          <div className="section-heading">
+            <div>
+              <h2 id="teacher-chats-heading">Student chats</h2>
+              <p className="muted">Reply to help conversations here.</p>
+            </div>
+            {chatUnread > 0 && <span className="tag tag-blue">{plural(chatUnread, 'unread message')}</span>}
+          </div>
+          <ConversationList conversations={conversations} />
+        </section>
       )}
     </>
   );

@@ -145,6 +145,7 @@ builder.Services.AddScoped<AssignmentService>();
 builder.Services.AddScoped<LearningService>();
 builder.Services.AddScoped<TeacherWorkspaceService>();
 builder.Services.AddScoped<InboxService>();
+builder.Services.AddScoped<ChatService>();
 
 builder.Services.AddScoped<DbSeeder>();
 

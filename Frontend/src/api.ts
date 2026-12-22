@@ -114,11 +114,14 @@ export function upload<T = any>(path: string, form: FormData, method = 'POST'): 
 }
 
 /** Fetch a binary endpoint with auth and return an object URL (caller revokes). */
-export async function fetchObjectUrl(path: string): Promise<string> {
+export async function fetchBlob(path: string): Promise<Blob> {
   const res = await fetchApi(`${API_BASE}${path}`, { headers: authHeaders() });
   if (!res.ok) throw await parseError(res);
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
+  return res.blob();
+}
+
+export async function fetchObjectUrl(path: string): Promise<string> {
+  return URL.createObjectURL(await fetchBlob(path));
 }
 
 /** Download a binary endpoint with auth, using the server filename when present. */

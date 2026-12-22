@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { del, downloadFile, get, post, put, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
-import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, KpiCard, Loading, Notice, PageHeader, StatusTag, WeekView } from '../components';
+import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, KpiCard, ListControls, Loading, Notice, PageHeader, StatusTag, WeekView, sortAndFilterItems } from '../components';
 import { useAction, useAsync } from '../hooks';
 import {
   DAYS,
@@ -133,7 +133,8 @@ export function TeacherDashboard() {
             <ul className="action-list">
               {inbox.slice(0, 5).map((item) => {
                 const isHelp = String(item.type ?? '').toLowerCase().includes('help');
-                const href = item.quizId && item.attemptId
+                const href = isHelp && item.conversationId ? `/messages/${item.conversationId}`
+                  : item.quizId && item.attemptId
                   ? `/teacher/quizzes/${item.quizId}/attempts/${item.attemptId}`
                   : item.assignmentId && item.submissionId
                     ? `/teacher/assignments/${item.assignmentId}/submissions/${item.submissionId}`
@@ -594,6 +595,10 @@ function LectureManager({ courseId, lectures, reload }: { courseId: string; lect
   const [linkUrl, setLinkUrl] = useState<Record<string, string>>({});
   const [resourceTitle, setResourceTitle] = useState<Record<string, string>>({});
   const [resourceFile, setResourceFile] = useState<Record<string, File | null>>({});
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState('newest');
+  const visibleLectures = sortAndFilterItems(lectures, search, statusFilter, sort, 'scheduledAt');
 
   const reset = () => {
     setEditingId(null);
@@ -620,8 +625,9 @@ function LectureManager({ courseId, lectures, reload }: { courseId: string; lect
       <h2 id="lectures-heading">Lectures</h2>
       <p className="muted">Upload the personal lecture video, then add PDF files or external resource links.</p>
       <Notice error={action.error} notice={action.notice} />
+      <ListControls search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} statuses={[['Published', 'Published'], ['Draft', 'Draft']]} sort={sort} onSort={setSort} placeholder="Search lectures" />
       <div className="stack">
-        {lectures.map((lecture) => (
+        {visibleLectures.map((lecture) => (
           <article key={lecture.id} className="course-content-item">
             <p className="tag-row">
               <StatusTag status={lecture.status} />
@@ -766,10 +772,10 @@ function LectureManager({ courseId, lectures, reload }: { courseId: string; lect
             </div>
           </article>
         ))}
-        {!lectures.length && <p className="muted">No lectures yet.</p>}
+        {!visibleLectures.length && <p className="muted">{lectures.length ? 'No lectures match these filters.' : 'No lectures yet.'}</p>}
       </div>
 
-      <form onSubmit={submit} className="form-stack section-gap">
+      <form id="add-lecture-form" onSubmit={submit} className="form-stack section-gap">
         <h3>{editingId ? 'Edit lecture' : 'Add lecture'}</h3>
         <Field label="Lecture title">
           <input required value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -814,6 +820,10 @@ function AssignmentManager({ courseId, assignments, reload }: { courseId: string
   const [dueAt, setDueAt] = useState('');
   const [maxPoints, setMaxPoints] = useState(10);
   const [status, setStatus] = useState('Draft');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState('newest');
+  const visibleAssignments = sortAndFilterItems(assignments, search, statusFilter, sort, 'dueAt');
 
   const reset = () => {
     setEditingId(null);
@@ -839,8 +849,9 @@ function AssignmentManager({ courseId, assignments, reload }: { courseId: string
     <section className="card card-body" aria-labelledby="assignments-heading">
       <h2 id="assignments-heading">Assignments</h2>
       <Notice error={action.error} notice={action.notice} />
+      <ListControls search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} statuses={[['Published', 'Published'], ['Draft', 'Draft']]} sort={sort} onSort={setSort} placeholder="Search assignments" />
       <div className="course-item-list">
-        {assignments.map((assignment) => (
+        {visibleAssignments.map((assignment) => (
           <article key={assignment.id} className="course-content-item">
             <p className="tag-row">
               <span className="tag tag-blue">Assignment</span>
@@ -883,9 +894,9 @@ function AssignmentManager({ courseId, assignments, reload }: { courseId: string
             </div>
           </article>
         ))}
-        {!assignments.length && <p className="muted">No assignments yet.</p>}
+        {!visibleAssignments.length && <p className="muted">{assignments.length ? 'No assignments match these filters.' : 'No assignments yet.'}</p>}
       </div>
-      <form onSubmit={submit} className="form-stack section-gap">
+      <form id="add-assignment-form" onSubmit={submit} className="form-stack section-gap">
         <h3>{editingId ? 'Edit assignment' : 'Add assignment'}</h3>
         <Field label="Title">
           <input required value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -922,28 +933,56 @@ function AssignmentManager({ courseId, assignments, reload }: { courseId: string
   );
 }
 
-export function ManageCoursePage() {
-  const { id } = useParams();
+type ManageTab = 'overview' | 'lectures' | 'quizzes' | 'assignments' | 'groups' | 'topics';
+
+export function ManageCoursePage({ initialTab = 'overview' }: { initialTab?: ManageTab }) {
+  const { id, courseId } = useParams();
+  const courseIdValue = id ?? courseId;
   const action = useAction();
   const [cover, setCover] = useState<File | null>(null);
-  const [tab, setTab] = useState<'overview' | 'lectures' | 'assessments' | 'groups'>('overview');
+  const [tab, setTab] = useState<ManageTab>(initialTab);
+  const [quizSearch, setQuizSearch] = useState('');
+  const [quizStatus, setQuizStatus] = useState('');
+  const [quizSort, setQuizSort] = useState('newest');
 
   const detail = useAsync(async () => {
     const [course, groups, topics, lectures, quizzes, assignments] = await Promise.all([
-      get<Dto>(`/courses/${id}`),
-      get<Dto[]>(`/courses/${id}/groups`).then(asArray).catch(() => []),
-      get<Dto[]>(`/courses/${id}/topics`).then(asArray).catch(() => []),
-      get<Dto[]>(`/courses/${id}/lectures`).then(asArray).catch(() => []),
-      get<Dto[]>(`/courses/${id}/quizzes`).then(asArray).catch(() => []),
-      get<Dto[]>(`/courses/${id}/assignments`).then(asArray).catch(() => []),
+      get<Dto>(`/courses/${courseIdValue}`),
+      get<Dto[]>(`/courses/${courseIdValue}/groups`).then(asArray).catch(() => []),
+      get<Dto[]>(`/courses/${courseIdValue}/topics`).then(asArray).catch(() => []),
+      get<Dto[]>(`/courses/${courseIdValue}/lectures`).then(asArray).catch(() => []),
+      get<Dto[]>(`/courses/${courseIdValue}/quizzes`).then(asArray).catch(() => []),
+      get<Dto[]>(`/courses/${courseIdValue}/assignments`).then(asArray).catch(() => []),
     ]);
     return { course, groups: groups.length ? groups : asArray(course.groups), topics, lectures, quizzes, assignments };
-  }, [id]);
+  }, [courseIdValue]);
+
+  useEffect(() => {
+    if (initialTab === 'lectures' || initialTab === 'assignments') {
+      const timer = setTimeout(() => {
+        document.getElementById(initialTab === 'lectures' ? 'add-lecture-form' : 'add-assignment-form')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+  }, [initialTab, detail.loading]);
 
   if (detail.loading) return <Loading label="Loading course management…" />;
   if (detail.error || !detail.data) return <ErrorBox message={detail.error ?? 'Course not found.'} onRetry={detail.reload} />;
   const { course, groups, topics, lectures, quizzes, assignments } = detail.data;
   const published = String(course.status ?? '').toLowerCase() === 'published';
+  const visibleQuizzes = sortAndFilterItems(quizzes, quizSearch, quizStatus, quizSort, 'dueAt');
+  const goAdd = (next: ManageTab, formId?: string) => {
+    setTab(next);
+    if (formId) setTimeout(() => document.getElementById(formId)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  };
+  const addActions = (
+    <>
+      <button type="button" className="btn" onClick={() => goAdd('lectures', 'add-lecture-form')}>+ Add lecture</button>
+      <Link className="btn" to={`/teacher/courses/${courseIdValue}/quizzes/new`}>+ Add quiz</Link>
+      <button type="button" className="btn" onClick={() => goAdd('assignments', 'add-assignment-form')}>+ Add assignment</button>
+    </>
+  );
 
   return (
     <>
@@ -953,6 +992,7 @@ export function ManageCoursePage() {
         eyebrow="Course management"
         title={course.title}
         description={course.description}
+        actions={addActions}
       />
       <p className="tag-row">
         <StatusTag status={course.status} />
@@ -960,22 +1000,16 @@ export function ManageCoursePage() {
       </p>
       <Notice error={action.error} notice={action.notice} />
       <div className="form-actions">
-        <Link className="btn btn-outline" to={`/teacher/courses/${id}/edit`}>
-          Edit course details
-        </Link>
-        <Link className="btn btn-outline" to={`/courses/${id}`}>
-          Preview as student
-        </Link>
-        <Link className="btn btn-outline" to={`/teacher/courses/${id}/students`}>
-          Students
-        </Link>
+        <Link className="btn btn-outline" to={`/teacher/courses/${courseIdValue}/edit`}>Edit course details</Link>
+        <Link className="btn btn-outline" to={`/courses/${courseIdValue}`}>Preview as student</Link>
+        <Link className="btn btn-outline" to={`/teacher/courses/${courseIdValue}/students`}>Students</Link>
         <button
           type="button"
-          className="btn"
+          className="btn btn-outline"
           disabled={action.busy}
           onClick={() =>
             void action.run(async () => {
-              await post(`/courses/${id}/${published ? 'unpublish' : 'publish'}`, {});
+              await post(`/courses/${courseIdValue}/${published ? 'unpublish' : 'publish'}`, {});
               detail.reload();
             }, published ? 'Course moved back to draft.' : 'Course published.')
           }
@@ -983,35 +1017,16 @@ export function ManageCoursePage() {
           {published ? 'Unpublish' : 'Publish course'}
         </button>
       </div>
-      <form
-        className="inline-form card card-body section-gap"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!cover) return;
-          void action.run(async () => {
-            const form = new FormData();
-            form.append('file', cover);
-            await upload(`/courses/${id}/cover`, form);
-            setCover(null);
-            detail.reload();
-          }, 'Cover updated.');
-        }}
-      >
-        <Field label="Course cover image" hint="JPG, PNG, or WebP, up to 5 MB.">
-          <input type="file" accept="image/*" onChange={(e) => setCover(e.target.files?.[0] ?? null)} />
-        </Field>
-        <button type="submit" className="btn btn-outline" disabled={action.busy || !cover}>
-          Upload cover
-        </button>
-      </form>
 
       <nav className="manage-tabs" aria-label="Course management sections">
         {([
           ['overview', 'Overview'],
           ['lectures', `Lectures (${lectures.length})`],
-          ['assessments', `Quizzes & assignments (${quizzes.length + assignments.length})`],
-          ['groups', `Groups & topics (${groups.length})`],
-        ] as const).map(([value, label]) => (
+          ['quizzes', `Quizzes (${quizzes.length})`],
+          ['assignments', `Assignments (${assignments.length})`],
+          ['groups', `Groups (${groups.length})`],
+          ['topics', `Topics (${topics.length})`],
+        ] as [ManageTab, string][]).map(([value, label]) => (
           <button key={value} type="button" className={tab === value ? 'active' : ''} aria-pressed={tab === value} onClick={() => setTab(value)}>
             {label}
           </button>
@@ -1019,71 +1034,86 @@ export function ManageCoursePage() {
       </nav>
 
       {tab === 'overview' && (
-        <section className="card card-body section-gap">
-          <h2>Course overview</h2>
-          <div className="overview-grid">
-            <div><span className="muted">Lectures</span><strong>{lectures.length}</strong><button type="button" className="link-button" onClick={() => setTab('lectures')}>Manage lectures</button></div>
-            <div><span className="muted">Quizzes</span><strong>{quizzes.length}</strong><button type="button" className="link-button" onClick={() => setTab('assessments')}>Manage quizzes</button></div>
-            <div><span className="muted">Assignments</span><strong>{assignments.length}</strong><button type="button" className="link-button" onClick={() => setTab('assessments')}>Manage assignments</button></div>
-            <div><span className="muted">Groups</span><strong>{groups.length}</strong><button type="button" className="link-button" onClick={() => setTab('groups')}>Manage groups</button></div>
-          </div>
-          <p className="muted">Publish when lectures and assessments are ready for enrolled students. Draft content stays hidden from students.</p>
-        </section>
+        <>
+          <section className="card card-body section-gap">
+            <div className="section-heading">
+              <div>
+                <h2>Course overview</h2>
+                <p className="muted">Add content, then publish when it is ready for enrolled students. Draft content stays hidden.</p>
+              </div>
+              <div className="form-actions">{addActions}</div>
+            </div>
+            <div className="overview-grid">
+              <div><span className="muted">Lectures</span><strong>{lectures.length}</strong><button type="button" className="link-button" onClick={() => setTab('lectures')}>Manage lectures</button></div>
+              <div><span className="muted">Quizzes</span><strong>{quizzes.length}</strong><button type="button" className="link-button" onClick={() => setTab('quizzes')}>Manage quizzes</button></div>
+              <div><span className="muted">Assignments</span><strong>{assignments.length}</strong><button type="button" className="link-button" onClick={() => setTab('assignments')}>Manage assignments</button></div>
+              <div><span className="muted">Groups</span><strong>{groups.length}</strong><button type="button" className="link-button" onClick={() => setTab('groups')}>Manage groups</button></div>
+              <div><span className="muted">Topics</span><strong>{topics.length}</strong><button type="button" className="link-button" onClick={() => setTab('topics')}>Manage topics</button></div>
+              <div><span className="muted">Students</span><strong>{course.enrollmentCount ?? 0}</strong><Link className="link-button" to={`/teacher/courses/${courseIdValue}/students`}>View students</Link></div>
+            </div>
+          </section>
+          <form
+            className="inline-form card card-body section-gap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!cover) return;
+              void action.run(async () => {
+                const form = new FormData();
+                form.append('file', cover);
+                await upload(`/courses/${courseIdValue}/cover`, form);
+                setCover(null);
+                detail.reload();
+              }, 'Cover updated.');
+            }}
+          >
+            <Field label="Course cover image" hint="JPG, PNG, or WebP, up to 5 MB.">
+              <input type="file" accept="image/*" onChange={(e) => setCover(e.target.files?.[0] ?? null)} />
+            </Field>
+            <button type="submit" className="btn btn-outline" disabled={action.busy || !cover}>Upload cover</button>
+          </form>
+        </>
       )}
 
-      <div className="manage-grid section-gap">
-        <div className="stack">
-          {tab === 'groups' && <><GroupManager courseId={id!} groups={groups} reload={detail.reload} /><TopicManager courseId={id!} topics={topics} reload={detail.reload} /></>}
-          {tab === 'assessments' && <AssignmentManager courseId={id!} assignments={assignments} reload={detail.reload} />}
-        </div>
-        <div className="stack">
-          {tab === 'lectures' && <LectureManager courseId={id!} lectures={lectures} reload={detail.reload} />}
-          {tab === 'assessments' && (
+      <div className="section-gap">
+        {tab === 'lectures' && <LectureManager courseId={courseIdValue!} lectures={lectures} reload={detail.reload} />}
+        {tab === 'assignments' && <AssignmentManager courseId={courseIdValue!} assignments={assignments} reload={detail.reload} />}
+        {tab === 'groups' && <GroupManager courseId={courseIdValue!} groups={groups} reload={detail.reload} />}
+        {tab === 'topics' && <TopicManager courseId={courseIdValue!} topics={topics} reload={detail.reload} />}
+        {tab === 'quizzes' && (
           <section className="card card-body" aria-labelledby="quizzes-heading">
             <div className="section-heading">
-              <h2 id="quizzes-heading">Quizzes</h2>
-              <Link className="btn" to={`/teacher/courses/${id}/quizzes/new`}>
-                Add quiz
-              </Link>
+              <div>
+                <h2 id="quizzes-heading">Quizzes</h2>
+                <p className="muted">Multiple-choice and auto-graded. Open analytics to see how students performed.</p>
+              </div>
+              <Link className="btn" to={`/teacher/courses/${courseIdValue}/quizzes/new`}>+ Add quiz</Link>
             </div>
+            <ListControls search={quizSearch} onSearch={setQuizSearch} status={quizStatus} onStatus={setQuizStatus} statuses={[['Published', 'Published'], ['Draft', 'Draft']]} sort={quizSort} onSort={setQuizSort} placeholder="Search quizzes" />
             <div className="course-item-list">
-              {quizzes.map((quiz) => (
+              {visibleQuizzes.map((quiz) => (
                 <article key={quiz.id} className="course-content-item">
-                  <p className="tag-row">
-                    <span className="tag">Quiz</span>
-                    <StatusTag status={quiz.status} />
-                  </p>
+                  <p className="tag-row"><span className="tag">Quiz</span><StatusTag status={quiz.status} /></p>
                   <h3>{quiz.title}</h3>
                   <p className="muted">
                     {quiz.questionCount ?? asArray(quiz.questions).length} questions · {quiz.totalPoints} points · {quiz.durationMinutes} minutes
                     {quiz.dueAt ? ` · Due ${formatDateTime(quiz.dueAt)}` : ''}
                   </p>
                   <div className="form-actions">
-                    <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}/edit`}>
-                      Edit quiz
-                    </Link>
-                    <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}`}>
-                      Attempts
-                    </Link>
+                    <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}`}>Analytics</Link>
+                    <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}/edit`}>Edit quiz</Link>
                     <ConfirmButton
                       confirmText={`Delete quiz "${quiz.title}"? This only works before attempts exist.`}
-                      onConfirm={() =>
-                        void action.run(async () => {
-                          await del(`/quizzes/${quiz.id}`);
-                          detail.reload();
-                        }, 'Quiz deleted.')
-                      }
+                      onConfirm={() => void action.run(async () => { await del(`/quizzes/${quiz.id}`); detail.reload(); }, 'Quiz deleted.')}
                     >
                       Delete
                     </ConfirmButton>
                   </div>
                 </article>
               ))}
-              {!quizzes.length && <p className="muted">No quizzes yet. Quizzes are multiple-choice and auto-graded.</p>}
+              {!visibleQuizzes.length && <p className="muted">{quizzes.length ? 'No quizzes match these filters.' : 'No quizzes yet. Quizzes are multiple-choice and auto-graded.'}</p>}
             </div>
           </section>
-          )}
-        </div>
+        )}
       </div>
     </>
   );

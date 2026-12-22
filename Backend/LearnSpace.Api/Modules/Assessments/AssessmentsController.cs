@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LearnSpace.Api.Modules.Assessments;
 
 [ApiController, Route("api"), Authorize]
-public class AssessmentsController(QuizService quizzes, AssignmentService assignments, TeacherWorkspaceService workspace, InboxService inbox) : ControllerBase
+public class AssessmentsController(QuizService quizzes, AssignmentService assignments, TeacherWorkspaceService workspace, InboxService inbox, ChatService chat) : ControllerBase
 {
     [HttpGet("courses/{courseId:guid}/quizzes")]
     public Task<List<QuizDto>> CourseQuizzes(Guid courseId, CancellationToken ct)
@@ -145,6 +145,23 @@ public class AssessmentsController(QuizService quizzes, AssignmentService assign
     [HttpPost("assignments/{assignmentId:guid}/help"), Authorize(Roles = AppRoles.Student)]
     public Task<InboxItemDto> HelpOnAssignment(Guid assignmentId, HelpRequest request, CancellationToken ct)
         => inbox.HelpOnAssignmentAsync(User.GetUserId(), assignmentId, request, ct);
+
+    [HttpGet("conversations")]
+    public Task<List<ConversationDto>> Conversations(CancellationToken ct)
+        => chat.ListAsync(User.GetUserId(), ct);
+
+    [HttpPost("conversations")]
+    public Task<ConversationDetailDto> StartConversation(StartConversationRequest request, CancellationToken ct)
+        => chat.StartAsync(User.GetUserId(), request, ct);
+
+    [HttpGet("conversations/{conversationId:guid}")]
+    public Task<ConversationDetailDto> Conversation(Guid conversationId, CancellationToken ct)
+        => chat.GetAsync(User.GetUserId(), conversationId, ct);
+
+    [HttpPost("conversations/{conversationId:guid}/messages")]
+    public Task<ConversationMessageDto> SendMessage(
+        Guid conversationId, SendMessageRequest request, CancellationToken ct)
+        => chat.SendAsync(User.GetUserId(), conversationId, request, ct);
 }
 
 [ApiController, Route("api"), Authorize]
