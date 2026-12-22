@@ -17,7 +17,16 @@ import {
   TeachersPage,
   TodoPage,
 } from './pages/Student';
-import { CourseFormPage, GradingPage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherDashboard } from './pages/Teacher';
+import { CourseFormPage, GradingPage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherCoursesPage, TeacherDashboard } from './pages/Teacher';
+import {
+  TeacherAssignmentDetailPage,
+  TeacherAssignmentsPage,
+  TeacherAttemptPage,
+  TeacherInboxPage,
+  TeacherQuizAnalyticsPage,
+  TeacherQuizzesPage,
+  TeacherSubmissionPage,
+} from './pages/TeacherWork';
 
 function RequireAuth({ role, children }: { role?: Role; children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -72,6 +81,14 @@ export default function App() {
             <Route path="/teacher/courses/:id/students" element={teacher(<StudentsPage />)} />
             <Route path="/teacher/courses/:courseId/quizzes/new" element={teacher(<QuizBuilderPage />)} />
             <Route path="/teacher/quizzes/:id/edit" element={teacher(<QuizBuilderPage />)} />
+            <Route path="/teacher/courses" element={teacher(<TeacherCoursesPage />)} />
+            <Route path="/teacher/quizzes" element={teacher(<TeacherQuizzesPage />)} />
+            <Route path="/teacher/quizzes/:id" element={teacher(<TeacherQuizAnalyticsPage />)} />
+            <Route path="/teacher/quizzes/:id/attempts/:attemptId" element={teacher(<TeacherAttemptPage />)} />
+            <Route path="/teacher/assignments" element={teacher(<TeacherAssignmentsPage />)} />
+            <Route path="/teacher/assignments/:id" element={teacher(<TeacherAssignmentDetailPage />)} />
+            <Route path="/teacher/assignments/:id/submissions/:submissionId" element={teacher(<TeacherSubmissionPage />)} />
+            <Route path="/teacher/inbox" element={teacher(<TeacherInboxPage />)} />
             <Route path="/teacher/students" element={teacher(<StudentsPage />)} />
             <Route path="/teacher/grading" element={teacher(<GradingPage />)} />
           </Route>

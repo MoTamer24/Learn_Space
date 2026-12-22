@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LearnSpace.Api.Modules.Assessments;
 
 [ApiController, Route("api"), Authorize]
-public class AssessmentsController(QuizService quizzes, AssignmentService assignments) : ControllerBase
+public class AssessmentsController(QuizService quizzes, AssignmentService assignments, TeacherWorkspaceService workspace, InboxService inbox) : ControllerBase
 {
     [HttpGet("courses/{courseId:guid}/quizzes")]
     public Task<List<QuizDto>> CourseQuizzes(Guid courseId, CancellationToken ct)
@@ -103,6 +103,48 @@ public class AssessmentsController(QuizService quizzes, AssignmentService assign
     [HttpPost("submissions/{submissionId:guid}/grade"), Authorize(Roles = AppRoles.Teacher)]
     public Task<SubmissionDto> GradeSubmission(Guid submissionId, GradeSubmissionRequest request, CancellationToken ct)
         => assignments.GradeAsync(User.GetUserId(), submissionId, request, ct);
+
+    [HttpGet("teacher/quizzes"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<List<TeacherQuizSummaryDto>> TeacherQuizzes(CancellationToken ct)
+        => workspace.QuizzesAsync(User.GetUserId(), ct);
+
+    [HttpGet("teacher/quizzes/{quizId:guid}/analytics"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<QuizAnalyticsDto> QuizAnalytics(Guid quizId, CancellationToken ct)
+        => workspace.QuizAnalyticsAsync(User.GetUserId(), quizId, ct);
+
+    [HttpGet("teacher/assignments"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<List<TeacherAssignmentSummaryDto>> TeacherAssignments(CancellationToken ct)
+        => workspace.AssignmentsAsync(User.GetUserId(), ct);
+
+    [HttpGet("teacher/assignments/{assignmentId:guid}"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<AssignmentDetailDto> TeacherAssignment(Guid assignmentId, CancellationToken ct)
+        => workspace.AssignmentDetailAsync(User.GetUserId(), assignmentId, ct);
+
+    [HttpGet("teacher/inbox"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<List<InboxItemDto>> Inbox(CancellationToken ct)
+        => inbox.ListAsync(User.GetUserId(), ct);
+
+    [HttpPost("teacher/inbox/{itemId:guid}/read"), Authorize(Roles = AppRoles.Teacher)]
+    public async Task<IActionResult> MarkInboxRead(Guid itemId, CancellationToken ct)
+    {
+        await inbox.MarkReadAsync(User.GetUserId(), itemId, ct);
+        return NoContent();
+    }
+
+    [HttpPost("teacher/inbox/read-all"), Authorize(Roles = AppRoles.Teacher)]
+    public async Task<IActionResult> MarkAllInboxRead(CancellationToken ct)
+    {
+        await inbox.MarkAllReadAsync(User.GetUserId(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("quizzes/{quizId:guid}/help"), Authorize(Roles = AppRoles.Student)]
+    public Task<InboxItemDto> HelpOnQuiz(Guid quizId, HelpRequest request, CancellationToken ct)
+        => inbox.HelpOnQuizAsync(User.GetUserId(), quizId, request, ct);
+
+    [HttpPost("assignments/{assignmentId:guid}/help"), Authorize(Roles = AppRoles.Student)]
+    public Task<InboxItemDto> HelpOnAssignment(Guid assignmentId, HelpRequest request, CancellationToken ct)
+        => inbox.HelpOnAssignmentAsync(User.GetUserId(), assignmentId, request, ct);
 }
 
 [ApiController, Route("api"), Authorize]

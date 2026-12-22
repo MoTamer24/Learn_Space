@@ -11,7 +11,8 @@ public class AssignmentService(
     AppDbContext db,
     EnrollmentService access,
     IStorageService storage,
-    UploadValidator uploads)
+    UploadValidator uploads,
+    InboxService inbox)
 {
     public async Task<List<AssignmentDto>> ListForCourseAsync(Guid userId, Guid courseId, CancellationToken ct = default)
     {
@@ -110,6 +111,7 @@ public class AssignmentService(
             throw;
         }
         if (oldKey is not null && oldKey != newKey) await storage.TryDeleteAsync(oldKey);
+        await inbox.NotifyAssignmentSubmittedAsync(existing, ct);
         return await ToSubmissionDtoAsync(existing, ct);
     }
 

@@ -143,6 +143,8 @@ builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<QuizService>();
 builder.Services.AddScoped<AssignmentService>();
 builder.Services.AddScoped<LearningService>();
+builder.Services.AddScoped<TeacherWorkspaceService>();
+builder.Services.AddScoped<InboxService>();
 
 builder.Services.AddScoped<DbSeeder>();
 

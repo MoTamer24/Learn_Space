@@ -222,7 +222,7 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users)
             LectureId = lecture1.Id,
             TopicId = variablesTopic.Id,
             Title = "Quiz 1 · Variables and types",
-            Instructions = "Answer both questions. You have one attempt.",
+            Instructions = "Answer both multiple-choice questions. You have one attempt.",
             Status = AssessmentStatus.Published,
             DueAt = DateTime.UtcNow.AddDays(7),
             DurationMinutes = 30
@@ -236,19 +236,22 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users)
             Points = 2, Explanation = "int stores whole numbers.", SortOrder = 1,
             Source = QuestionSource.Manual, Status = QuestionStatus.Approved
         };
-        var written = new QuizQuestion
+        var mcq2 = new QuizQuestion
         {
-            QuizId = quiz.Id, TopicId = variablesTopic.Id, Type = QuestionType.Written,
-            Prompt = "Explain the difference between a variable declaration and an assignment.",
-            Points = 5, Explanation = "Declaration introduces the variable; assignment stores a value in it.",
+            QuizId = quiz.Id, TopicId = variablesTopic.Id, Type = QuestionType.MultipleChoice,
+            Prompt = "Which line declares an integer variable named age and assigns it 20?",
+            Points = 5, Explanation = "int age = 20; declares the variable and assigns the value.",
             SortOrder = 2, Source = QuestionSource.Manual, Status = QuestionStatus.Approved
         };
-        db.QuizQuestions.AddRange(mcq, written);
+        db.QuizQuestions.AddRange(mcq, mcq2);
         await db.SaveChangesAsync();
         db.QuizOptions.AddRange(
             new QuizOption { QuestionId = mcq.Id, Text = "string", IsCorrect = false, SortOrder = 1 },
             new QuizOption { QuestionId = mcq.Id, Text = "int", IsCorrect = true, SortOrder = 2 },
-            new QuizOption { QuestionId = mcq.Id, Text = "bool", IsCorrect = false, SortOrder = 3 });
+            new QuizOption { QuestionId = mcq.Id, Text = "bool", IsCorrect = false, SortOrder = 3 },
+            new QuizOption { QuestionId = mcq2.Id, Text = "age int = 20;", IsCorrect = false, SortOrder = 1 },
+            new QuizOption { QuestionId = mcq2.Id, Text = "int age = 20;", IsCorrect = true, SortOrder = 2 },
+            new QuizOption { QuestionId = mcq2.Id, Text = "int 20 = age;", IsCorrect = false, SortOrder = 3 });
 
         db.Assignments.Add(new Assignment
         {

@@ -117,3 +117,25 @@ public class AssignmentSubmission
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
+
+public enum InboxItemType { QuizSubmitted, AssignmentSubmitted, HelpRequest }
+
+public class TeacherInboxItem
+{
+    public Guid Id { get; set; }
+    public Guid TeacherUserId { get; set; }
+    public Guid StudentUserId { get; set; }
+    public Guid CourseId { get; set; }
+    public Guid? GroupId { get; set; }
+    public InboxItemType Type { get; set; }
+    public string Title { get; set; } = "";
+    public string Message { get; set; } = "";
+    public Guid? QuizId { get; set; }
+    public Guid? AssignmentId { get; set; }
+    public Guid? AttemptId { get; set; }
+    public Guid? SubmissionId { get; set; }
+    public Guid? QuestionId { get; set; }
+    public bool IsRead { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

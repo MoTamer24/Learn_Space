@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { del, downloadFile, get, post, put, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
-import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, Loading, Notice, PageHeader, StatusTag } from '../components';
+import { ConfirmButton, CourseCard, Empty, ErrorBox, Field, KpiCard, Loading, Notice, PageHeader, StatusTag, WeekView } from '../components';
 import { useAction, useAsync } from '../hooks';
 import {
   DAYS,
@@ -82,121 +82,174 @@ function ScheduleEditor({ rows, onChange }: { rows: ScheduleRow[]; onChange: (ro
 export function TeacherDashboard() {
   const { user } = useAuth();
   const dashboard = useAsync(async () => {
-    const [data, courses] = await Promise.all([
+    const [data, courses, inbox] = await Promise.all([
       get<Dto>('/dashboard/teacher').catch(() => ({})),
       get<Dto[]>('/teachers/me/courses').then(asArray).catch(() => []),
+      get<Dto[]>('/teacher/inbox').then(asArray).catch(() => []),
     ]);
-    return { data, courses: courses.length ? courses : asArray((data as Dto).courses) };
+    return { data, courses: courses.length ? courses : asArray((data as Dto).courses), inbox };
   }, []);
 
   if (dashboard.loading) return <Loading label="Loading your dashboard…" />;
   if (dashboard.error) return <ErrorBox message={dashboard.error} onRetry={dashboard.reload} />;
   const data: Dto = dashboard.data?.data ?? {};
   const courses = dashboard.data?.courses ?? [];
-  const stats = { courses: data.courseCount, enrolledStudents: data.enrolledStudentCount, waitingForGrading: data.waitingForGradingCount };
-  const upcomingGrading = asArray(data.upcomingGrading);
-  const schedule = asArray(data.weeklySchedule);
-  const statEntries = Object.entries(stats).filter(([, v]) => typeof v === 'number' || typeof v === 'string');
+  const inbox = dashboard.data?.inbox ?? [];
+  const unread = inbox.filter((i) => !i.isRead);
+  const helpCount = unread.filter((i) => String(i.type ?? '').toLowerCase().includes('help')).length;
+  const schedule = asArray(data.weeklySchedule).map((entry) => ({
+    ...entry,
+    href: entry.courseId ? `/teacher/courses/${entry.courseId}/manage` : undefined,
+  }));
+  const waiting = typeof data.waitingForGradingCount === 'number' ? data.waitingForGradingCount : asArray(data.upcomingGrading).length;
+  const publishedCount = courses.filter((c) => String(c.status).toLowerCase() === 'published').length;
 
   return (
     <>
       <PageHeader
         eyebrow="Teacher dashboard"
         title={`Welcome back${user ? `, ${user.displayName.split(' ')[0]}` : ''}`}
-        description={upcomingGrading.length ? `${plural(upcomingGrading.length, 'item')} waiting for grading. Start there, then manage your courses.` : 'No grading is waiting. Manage your courses or create a new one.'}
+        description="What needs your attention, your week, and your courses — in that order."
         actions={<Link className="btn" to="/teacher/courses/new">Add course</Link>}
       />
 
-      {statEntries.length > 0 && (
-        <section className="stats-grid" aria-label="Teaching overview">
-          {statEntries.slice(0, 4).map(([key, value]) => (
-            <article key={key} className="card stat-card">
-              <span className="muted">{key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())}</span>
-              <strong>{String(value)}</strong>
-            </article>
-          ))}
-        </section>
-      )}
+      <section className="kpi-grid" aria-label="Teaching summary">
+        <KpiCard label="Needs attention" value={unread.length} hint={helpCount ? `${plural(helpCount, 'help request')} unread` : 'Unread inbox items'} tone={unread.length ? 'amber' : 'green'} />
+        <KpiCard label="Waiting to grade" value={waiting} hint="Assignment submissions" tone={waiting ? 'amber' : 'green'} />
+        <KpiCard label="Students" value={data.enrolledStudentCount ?? '—'} hint={`Across ${plural(courses.length, 'course')}`} tone="blue" />
+        <KpiCard label="Published courses" value={`${publishedCount} / ${courses.length}`} hint={courses.length - publishedCount ? `${courses.length - publishedCount} still draft` : 'Everything is live'} />
+      </section>
 
-      <div className="dashboard-layout">
-        <section aria-labelledby="teacher-courses-heading">
+      <div className="dashboard-top-grid">
+        <section className="panel-card action-center" aria-labelledby="action-heading">
           <div className="section-heading">
-            <h2 id="teacher-courses-heading">My courses</h2>
-            <Link className="btn btn-outline" to="/teacher/courses/new">
-              Add course
-            </Link>
+            <div>
+              <h2 id="action-heading">Action center</h2>
+              <p className="muted">Latest submissions and help requests.</p>
+            </div>
+            <Link to="/teacher/inbox" className="view-all">Open inbox{unread.length ? ` (${unread.length})` : ''} →</Link>
+          </div>
+          {inbox.length ? (
+            <ul className="action-list">
+              {inbox.slice(0, 5).map((item) => {
+                const isHelp = String(item.type ?? '').toLowerCase().includes('help');
+                const href = item.quizId && item.attemptId
+                  ? `/teacher/quizzes/${item.quizId}/attempts/${item.attemptId}`
+                  : item.assignmentId && item.submissionId
+                    ? `/teacher/assignments/${item.assignmentId}/submissions/${item.submissionId}`
+                    : item.quizId ? `/teacher/quizzes/${item.quizId}`
+                    : item.assignmentId ? `/teacher/assignments/${item.assignmentId}`
+                    : item.courseId ? `/teacher/courses/${item.courseId}/manage` : '/teacher/inbox';
+                return (
+                  <li key={item.id}>
+                    <Link to={href} className={item.isRead ? '' : 'action-unread'}>
+                      <span className={`work-icon ${isHelp ? 'work-icon-help' : 'work-icon-assignment'}`} aria-hidden="true">{isHelp ? '?' : '✓'}</span>
+                      <span className="action-main">
+                        <strong>{item.title ?? (isHelp ? 'Help request' : 'New submission')}</strong>
+                        <small>{[item.studentName, item.groupName, item.courseTitle].filter(Boolean).join(' · ')}</small>
+                      </span>
+                      {!item.isRead && <span className="tag tag-blue">Unread</span>}
+                      <span className="task-arrow" aria-hidden="true">→</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="inline-empty">
+              <strong>All caught up.</strong>
+              <span>New submissions and help requests will appear here.</span>
+            </div>
+          )}
+          <div className="quick-links">
+            <Link to="/teacher/quizzes">Quizzes</Link>
+            <Link to="/teacher/assignments">Assignments</Link>
+            <Link to="/teacher/students">Students</Link>
+          </div>
+        </section>
+
+        <section className="panel-card" aria-labelledby="dash-courses-heading">
+          <div className="section-heading">
+            <div>
+              <h2 id="dash-courses-heading">Your courses</h2>
+              <p className="muted">Open a course to manage lectures, groups, and assessments.</p>
+            </div>
+            <Link to="/teacher/courses" className="view-all">All courses →</Link>
           </div>
           {courses.length ? (
-            <div className="grid">
-              {courses.map((course) => (
-                <CourseCard
-                  key={course.id}
-                  course={course}
-                  action={
-                    <>
-                      <Link className="btn" to={`/teacher/courses/${course.id}/manage`}>
-                        Manage
-                      </Link>
-                      <Link className="btn btn-outline" to={`/teacher/courses/${course.id}/students`}>
-                        Students
-                      </Link>
-                      <Link className="btn btn-outline" to={`/courses/${course.id}`}>
-                        View
-                      </Link>
-                    </>
-                  }
-                />
-              ))}
-            </div>
-          ) : (
-            <Empty title="No courses yet">
-              <p className="muted">Create your first course and add lectures, quizzes and assignments.</p>
-              <Link className="btn" to="/teacher/courses/new">
-                Add course
-              </Link>
-            </Empty>
-          )}
-        </section>
-        <aside className="panel-card">
-          <div className="section-heading">
-            <h2>Upcoming grading</h2>
-            <Link to="/teacher/grading" className="view-all">
-              View all →
-            </Link>
-          </div>
-          {upcomingGrading.length ? (
-            <ul className="upcoming-list">
-              {upcomingGrading.map((item, i) => (
-                <li key={item.id ?? i}>
-                  <Link to="/teacher/grading">
-                    <span>
-                      <strong>{item.title ?? 'Submission'}</strong>
-                      <small>{item.type} · {item.courseTitle ?? 'Course'} · {statusLabel(item.status)}</small>
-                      {item.dueAt && <small className={`due-label due-${dueLabel(item.dueAt).urgency}`}>{dueLabel(item.dueAt).text}</small>}
-                    </span>
-                    <span className="task-arrow" aria-hidden="true">→</span>
-                  </Link>
+            <ul className="course-list">
+              {courses.slice(0, 5).map((course) => (
+                <li key={course.id}>
+                  <div className="course-list-main">
+                    <span className="course-list-title"><strong>{course.title}</strong><StatusTag status={course.status} /></span>
+                    <small>{plural(course.lectureCount ?? 0, 'lecture')} · {plural(course.enrollmentCount ?? 0, 'student')} · {plural(asArray(course.groups).length, 'group')}</small>
+                  </div>
+                  <div className="course-list-actions">
+                    <Link className="btn btn-small" to={`/teacher/courses/${course.id}/manage`}>Manage</Link>
+                    <Link className="text-link" to={`/teacher/courses/${course.id}/students`}>Students</Link>
+                    <Link className="text-link" to={`/courses/${course.id}`}>Preview</Link>
+                  </div>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">Nothing waiting for grading.</p>
+            <div className="inline-empty">
+              <strong>No courses yet.</strong>
+              <span>Create your first course to add lectures, quizzes, and assignments.</span>
+              <Link className="btn" to="/teacher/courses/new">Add course</Link>
+            </div>
           )}
-          {schedule.length > 0 && (
-            <>
-              <h3 className="section-gap">This week</h3>
-              <ul className="plain-list">
-                {schedule.map((entry, i) => (
-                  <li key={`${entry.courseId}-${entry.groupId}-${entry.dayOfWeek}-${entry.startTime}-${i}`}>
-                    <strong>{entry.courseTitle ?? entry.title ?? 'Session'}</strong>
-                    <span className="muted"> · {scheduleLabel([entry])}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </aside>
+        </section>
       </div>
+
+      <WeekView entries={schedule} title="Your teaching week" emptyText="No group sessions scheduled yet. Add a schedule when you create a course or group." />
+    </>
+  );
+}
+
+export function TeacherCoursesPage() {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const state = useAsync(() => get<Dto[]>('/teachers/me/courses').then(asArray), []);
+  const courses = state.data ?? [];
+  const filtered = courses.filter((c) =>
+    (!search || String(c.title ?? '').toLowerCase().includes(search.toLowerCase())) &&
+    (!status || c.status === status));
+  if (state.loading) return <Loading label="Loading courses…" />;
+  if (state.error) return <ErrorBox message={state.error} onRetry={state.reload} />;
+  return (
+    <>
+      <PageHeader
+        eyebrow="Teaching" title="Courses"
+        description="Drafts stay hidden from students until you publish."
+        actions={<Link className="btn" to="/teacher/courses/new">Add course</Link>}
+      />
+      <div className="filter-bar card">
+        <Field label="Search"><input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search your courses" /></Field>
+        <Field label="Status">
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All statuses</option><option value="Published">Published</option><option value="Draft">Draft</option>
+          </select>
+        </Field>
+      </div>
+      {filtered.length ? (
+        <div className="grid course-grid-even">
+          {filtered.map((course) => (
+            <CourseCard key={course.id} course={course} action={
+              <>
+                <Link className="btn" to={`/teacher/courses/${course.id}/manage`}>Manage</Link>
+                <Link className="text-link" to={`/teacher/courses/${course.id}/students`}>Students</Link>
+                <Link className="text-link" to={`/courses/${course.id}`}>Preview</Link>
+              </>
+            } />
+          ))}
+        </div>
+      ) : (
+        <Empty title={courses.length ? 'No courses match these filters' : 'No courses yet'}>
+          <p className="muted">{courses.length ? 'Try a different search or status.' : 'Create your first course and add lectures, quizzes and assignments.'}</p>
+          <Link className="btn" to="/teacher/courses/new">Add course</Link>
+        </Empty>
+      )}
     </>
   );
 }
@@ -278,8 +331,8 @@ export function CourseFormPage() {
   return (
     <section className="page-narrow">
       <PageHeader
-        backTo="/teacher"
-        backLabel="Teacher dashboard"
+        backTo="/teacher/courses"
+        backLabel="All courses"
         eyebrow="Courses"
         title={editing ? 'Edit course' : 'Add a course'}
         description={editing ? 'Update the course details students see.' : 'Add course details and set the repeating weekly session for the main group. It starts as a draft.'}
@@ -813,7 +866,7 @@ function AssignmentManager({ courseId, assignments, reload }: { courseId: string
               >
                 Edit
               </button>
-              <Link className="btn btn-outline btn-small" to={`/teacher/grading?assignmentId=${assignment.id}`}>
+              <Link className="btn btn-outline btn-small" to={`/teacher/assignments/${assignment.id}`}>
                 Submissions
               </Link>
               <ConfirmButton
@@ -895,8 +948,8 @@ export function ManageCoursePage() {
   return (
     <>
       <PageHeader
-        backTo="/teacher"
-        backLabel="Teacher dashboard"
+        backTo="/teacher/courses"
+        backLabel="All courses"
         eyebrow="Course management"
         title={course.title}
         description={course.description}
@@ -988,7 +1041,7 @@ export function ManageCoursePage() {
           {tab === 'assessments' && (
           <section className="card card-body" aria-labelledby="quizzes-heading">
             <div className="section-heading">
-              <h2 id="quizzes-heading">Manual quizzes</h2>
+              <h2 id="quizzes-heading">Quizzes</h2>
               <Link className="btn" to={`/teacher/courses/${id}/quizzes/new`}>
                 Add quiz
               </Link>
@@ -1009,7 +1062,7 @@ export function ManageCoursePage() {
                     <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}/edit`}>
                       Edit quiz
                     </Link>
-                    <Link className="btn btn-outline btn-small" to={`/teacher/grading?quizId=${quiz.id}`}>
+                    <Link className="btn btn-outline btn-small" to={`/teacher/quizzes/${quiz.id}`}>
                       Attempts
                     </Link>
                     <ConfirmButton
@@ -1026,7 +1079,7 @@ export function ManageCoursePage() {
                   </div>
                 </article>
               ))}
-              {!quizzes.length && <p className="muted">No quizzes yet. Create one manually; AI generation comes later.</p>}
+              {!quizzes.length && <p className="muted">No quizzes yet. Quizzes are multiple-choice and auto-graded.</p>}
             </div>
           </section>
           )}
@@ -1038,7 +1091,7 @@ export function ManageCoursePage() {
 
 interface QuestionDraft {
   topicId: string;
-  type: 'MultipleChoice' | 'Written';
+  type: 'MultipleChoice';
   prompt: string;
   points: number;
   explanation: string;
@@ -1098,7 +1151,7 @@ export function QuizBuilderPage() {
       setStatus(quiz.status ?? 'Draft');
       const loaded = asArray(quiz.questions).map((q) => ({
         topicId: q.topicId ?? q.topic?.id ?? '',
-        type: (String(q.type).toLowerCase().includes('written') ? 'Written' : 'MultipleChoice') as QuestionDraft['type'],
+        type: 'MultipleChoice' as const,
         prompt: q.prompt ?? '',
         points: q.points ?? 1,
         explanation: q.explanation ?? '',
@@ -1125,10 +1178,8 @@ export function QuizBuilderPage() {
     e.preventDefault();
     void action.run(async () => {
       for (const [i, q] of questions.entries()) {
-        if (q.type === 'MultipleChoice') {
-          if (q.options.filter((o) => o.text.trim()).length < 2) throw new Error(`Question ${i + 1} needs at least two options.`);
-          if (q.options.filter((o) => o.isCorrect).length !== 1) throw new Error(`Question ${i + 1} needs exactly one correct option.`);
-        }
+        if (q.options.filter((o) => o.text.trim()).length < 2) throw new Error(`Question ${i + 1} needs at least two options.`);
+        if (q.options.filter((o) => o.isCorrect).length !== 1) throw new Error(`Question ${i + 1} needs exactly one correct option.`);
       }
       const payload = {
         lectureId: lectureId || null,
@@ -1144,7 +1195,7 @@ export function QuizBuilderPage() {
           prompt: q.prompt.trim(),
           points: Number(q.points),
           explanation: q.explanation,
-          options: q.type === 'MultipleChoice' ? q.options.filter((o) => o.text.trim()).map((o) => ({ text: o.text.trim(), isCorrect: o.isCorrect })) : [],
+          options: q.options.filter((o) => o.text.trim()).map((o) => ({ text: o.text.trim(), isCorrect: o.isCorrect })),
         })),
       };
       if (editing) await put(`/quizzes/${quizId}`, payload);
@@ -1159,8 +1210,8 @@ export function QuizBuilderPage() {
         backTo={courseId ? `/teacher/courses/${courseId}/manage` : '/teacher'}
         backLabel="Back to course"
         eyebrow={initial.data?.course?.title ?? 'Manual quiz'}
-        title={editing ? 'Edit quiz' : 'Create manual quiz'}
-        description={`${plural(questions.length, 'question')} · ${totalPoints} total points. Students get one timed attempt.`}
+        title={editing ? 'Edit quiz' : 'Create quiz'}
+        description={`${plural(questions.length, 'multiple-choice question')} · ${totalPoints} total points. Auto-graded, one timed attempt.`}
       />
       <form onSubmit={submit} className="form-stack">
         <Notice error={action.error} notice={action.notice} />
@@ -1211,12 +1262,6 @@ export function QuizBuilderPage() {
           <fieldset key={qi} className="card card-body form-stack">
             <legend className="question-legend">Question {qi + 1}</legend>
             <div className="form-grid">
-              <Field label="Type">
-                <select value={question.type} onChange={(e) => updateQuestion(qi, { type: e.target.value as QuestionDraft['type'] })}>
-                  <option value="MultipleChoice">Multiple choice</option>
-                  <option value="Written">Written</option>
-                </select>
-              </Field>
               <Field label="Points">
                 <input type="number" min={0.5} step="0.5" value={question.points} onChange={(e) => updateQuestion(qi, { points: Number(e.target.value) })} />
               </Field>
@@ -1234,8 +1279,7 @@ export function QuizBuilderPage() {
             <Field label="Question prompt">
               <textarea rows={2} required value={question.prompt} onChange={(e) => updateQuestion(qi, { prompt: e.target.value })} />
             </Field>
-            {question.type === 'MultipleChoice' && (
-              <div className="stack">
+            <div className="stack">
                 <span className="field-label">Options — select the correct one</span>
                 {question.options.map((option, oi) => (
                   <div key={oi} className="option-editor-row">
@@ -1277,7 +1321,6 @@ export function QuizBuilderPage() {
                   Add option
                 </button>
               </div>
-            )}
             <Field label="Explanation (optional)">
               <textarea rows={2} value={question.explanation} onChange={(e) => updateQuestion(qi, { explanation: e.target.value })} />
             </Field>
@@ -1390,294 +1433,22 @@ export function StudentsPage() {
   );
 }
 
-function QuizGrading({ quizId }: { quizId: string }) {
-  const action = useAction();
-  const attemptsState = useAsync(() => get<Dto[]>(`/quizzes/${quizId}/attempts`).then(asArray), [quizId]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [grades, setGrades] = useState<Record<string, { awardedPoints: number; teacherNote: string }>>({});
-  const [feedback, setFeedback] = useState('');
-
-  const attemptState = useAsync(
-    () => (selectedId ? get<Dto>(`/attempts/${selectedId}`) : Promise.resolve(null)),
-    [selectedId],
-  );
-  const attempt = attemptState.data;
-  const answers = asArray(attempt?.answers);
-
-  useEffect(() => {
-    if (!attempt) return;
-    setFeedback(attempt.feedback ?? '');
-    const next: Record<string, { awardedPoints: number; teacherNote: string }> = {};
-    for (const answer of asArray(attempt.answers)) {
-      const key = answer.id ?? answer.answerId;
-      if (key) next[key] = { awardedPoints: answer.awardedPoints ?? 0, teacherNote: answer.teacherNote ?? '' };
-    }
-    setGrades(next);
-  }, [attempt?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (attemptsState.loading) return <Loading label="Loading attempts…" />;
-  if (attemptsState.error) return <ErrorBox message={attemptsState.error} onRetry={attemptsState.reload} />;
-  const attempts = attemptsState.data ?? [];
-
-  return (
-    <div className="stack">
-      <Notice error={action.error} notice={action.notice} />
-      {attempts.length ? (
-        <div className="course-item-list">
-          {attempts.map((item) => (
-            <article key={item.id} className="course-content-item">
-              <p className="tag-row">
-                <span className="tag">Quiz attempt</span>
-                <StatusTag status={item.status} />
-              </p>
-              <h3>{item.studentName ?? item.student?.displayName ?? 'Student'}</h3>
-              <p className="muted">
-                {item.submittedAt ? `Submitted ${formatDateTime(item.submittedAt)}` : 'Not submitted'}
-                {item.score !== undefined && item.score !== null ? ` · Score ${item.score}` : ''}
-              </p>
-              <button type="button" className="btn btn-outline btn-small" onClick={() => setSelectedId(item.id)}>
-                Review / grade
-              </button>
-            </article>
-          ))}
-        </div>
-      ) : (
-        <p className="muted">No attempts yet.</p>
-      )}
-
-      {selectedId && attemptState.loading && <Loading label="Loading attempt…" />}
-      {attempt && (
-        <form
-          className="card card-body form-stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void action.run(async () => {
-              const written = answers.filter((a) => a.type === 'Written');
-              await post(`/attempts/${attempt.id}/grade`, {
-                feedback,
-                answers: written.map((a) => {
-                  const key = a.id ?? a.answerId;
-                  return { answerId: key, awardedPoints: Number(grades[key]?.awardedPoints ?? 0), teacherNote: grades[key]?.teacherNote ?? '' };
-                }),
-              });
-              attemptsState.reload();
-              attemptState.reload();
-            }, 'Quiz graded.');
-          }}
-        >
-          <h3>{attempt.studentName ?? attempt.student?.displayName ?? 'Student attempt'}</h3>
-          {answers.map((answer, i) => {
-            const key = answer.id ?? answer.answerId;
-            const isWritten = answer.type === 'Written';
-            return (
-              <article key={key ?? i} className="question-card">
-                <h4>{answer.prompt ?? answer.question?.prompt ?? `Question ${i + 1}`}</h4>
-                {answer.textAnswer && <p className="submission-answer">{answer.textAnswer}</p>}
-                {answer.selectedOptionText && <p><strong>Selected:</strong> {answer.selectedOptionText}</p>}
-                {answer.correctOptionText && answer.correctOptionText !== answer.selectedOptionText && <p><strong>Correct:</strong> {answer.correctOptionText}</p>}
-                {isWritten ? (
-                  <div className="form-grid">
-                    <Field label={`Points (max ${answer.points ?? answer.maxPoints ?? ''})`}>
-                      <input
-                        type="number"
-                        min={0}
-                        max={answer.points ?? answer.maxPoints}
-                        step="0.5"
-                        value={grades[key]?.awardedPoints ?? 0}
-                        onChange={(e) => setGrades((prev) => ({ ...prev, [key]: { ...prev[key], awardedPoints: Number(e.target.value) } }))}
-                      />
-                    </Field>
-                    <Field label="Teacher note">
-                      <input
-                        value={grades[key]?.teacherNote ?? ''}
-                        onChange={(e) => setGrades((prev) => ({ ...prev, [key]: { ...prev[key], teacherNote: e.target.value } }))}
-                      />
-                    </Field>
-                  </div>
-                ) : (
-                  <p className="muted">
-                    {answer.awardedPoints ?? 0} / {answer.points ?? answer.maxPoints ?? ''} points (auto-graded)
-                  </p>
-                )}
-              </article>
-            );
-          })}
-          <Field label="Feedback for student">
-            <textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
-          </Field>
-          <button type="submit" className="btn" disabled={action.busy}>
-            {action.busy ? 'Saving…' : 'Save grade'}
-          </button>
-        </form>
-      )}
-    </div>
-  );
-}
-
-function AssignmentGrading({ assignmentId }: { assignmentId: string }) {
-  const action = useAction();
-  const submissionsState = useAsync(() => get<Dto[]>(`/assignments/${assignmentId}/submissions`).then(asArray), [assignmentId]);
-  const [scores, setScores] = useState<Record<string, { score: number; feedback: string }>>({});
-
-  if (submissionsState.loading) return <Loading label="Loading submissions…" />;
-  if (submissionsState.error) return <ErrorBox message={submissionsState.error} onRetry={submissionsState.reload} />;
-  const submissions = submissionsState.data ?? [];
-
-  return (
-    <div className="stack">
-      <Notice error={action.error} notice={action.notice} />
-      {submissions.length ? (
-        submissions.map((submission) => (
-          <article key={submission.id} className="card card-body form-stack">
-            <p className="tag-row">
-              <span className="tag tag-blue">Assignment</span>
-              <StatusTag status={submission.status ?? 'Submitted'} />
-              {submission.isLate && <span className="tag tag-warn">Late</span>}
-            </p>
-            <h3>{submission.studentName ?? submission.student?.displayName ?? 'Student'}</h3>
-            <p className="muted">
-              {submission.fileName ?? 'Submitted file'}
-              {submission.submittedAt ? ` · ${formatDateTime(submission.submittedAt)}` : ''}
-            </p>
-            {submission.note && <p className="submission-answer">{submission.note}</p>}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="btn btn-outline btn-small"
-                onClick={() => void action.run(() => downloadFile(`/submissions/${submission.id}/download`, submission.fileName ?? 'submission'))}
-              >
-                Download file
-              </button>
-            </div>
-            <form
-              className="form-stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void action.run(async () => {
-                  await post(`/submissions/${submission.id}/grade`, {
-                    score: Number(scores[submission.id]?.score ?? submission.score ?? 0),
-                    feedback: scores[submission.id]?.feedback ?? submission.feedback ?? '',
-                  });
-                  submissionsState.reload();
-                }, 'Submission graded.');
-              }}
-            >
-              <div className="form-grid">
-                <Field label="Score">
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    value={scores[submission.id]?.score ?? submission.score ?? 0}
-                    onChange={(e) =>
-                      setScores((prev) => ({ ...prev, [submission.id]: { ...prev[submission.id], score: Number(e.target.value) } }))
-                    }
-                  />
-                </Field>
-                <Field label="Feedback">
-                  <input
-                    value={scores[submission.id]?.feedback ?? submission.feedback ?? ''}
-                    onChange={(e) =>
-                      setScores((prev) => ({ ...prev, [submission.id]: { ...prev[submission.id], feedback: e.target.value } }))
-                    }
-                  />
-                </Field>
-              </div>
-              <button type="submit" className="btn" disabled={action.busy}>
-                Save grade
-              </button>
-            </form>
-          </article>
-        ))
-      ) : (
-        <p className="muted">No submissions yet.</p>
-      )}
-    </div>
-  );
-}
-
 export function GradingPage() {
-  const [params, setParams] = useSearchParams();
-  const [courseId, setCourseId] = useState('');
-  const quizId = params.get('quizId') ?? '';
-  const assignmentId = params.get('assignmentId') ?? '';
-
-  const coursesState = useAsync(() => get<Dto[]>('/teachers/me/courses').then(asArray), []);
-  const courses = coursesState.data ?? [];
-  useEffect(() => {
-    if (!courseId && courses.length) setCourseId(courses[0].id);
-  }, [courses, courseId]);
-
-  const workState = useAsync(async () => {
-    if (!courseId) return { quizzes: [], assignments: [] };
-    const [quizzes, assignments] = await Promise.all([
-      get<Dto[]>(`/courses/${courseId}/quizzes`).then(asArray).catch(() => []),
-      get<Dto[]>(`/courses/${courseId}/assignments`).then(asArray).catch(() => []),
-    ]);
-    return { quizzes, assignments };
-  }, [courseId]);
-
   return (
     <>
-      <PageHeader eyebrow="Teaching" title="Grading" description="Review quiz attempts and assignment submissions from your students." />
-      <div className="search-filters">
-        <Field label="Course">
-          <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-            {courses.map((course) => (
-              <option key={course.id} value={course.id}>
-                {course.title}
-              </option>
-            ))}
-          </select>
-        </Field>
+      <PageHeader eyebrow="Teaching" title="Grading" description="Quizzes are auto-graded. Grade assignment submissions from the Assignments page." />
+      <div className="dashboard-top-grid">
+        <section className="panel-card">
+          <h2>Quizzes</h2>
+          <p className="muted">See analytics, hardest questions, and every student attempt.</p>
+          <Link className="btn" to="/teacher/quizzes">Open quizzes</Link>
+        </section>
+        <section className="panel-card">
+          <h2>Assignments</h2>
+          <p className="muted">Review submitted files and save grades with feedback.</p>
+          <Link className="btn" to="/teacher/assignments">Open assignments</Link>
+        </section>
       </div>
-      {coursesState.loading || workState.loading ? (
-        <Loading label="Loading grading…" />
-      ) : (
-        <div className="manage-grid">
-          <section className="card card-body">
-            <h2>Quizzes</h2>
-            <div className="course-item-list">
-              {(workState.data?.quizzes ?? []).map((quiz) => (
-                <article key={quiz.id} className="course-content-item">
-                  <h3>{quiz.title}</h3>
-                  <button
-                    type="button"
-                    className={`btn btn-small${quizId === quiz.id ? '' : ' btn-outline'}`}
-                    onClick={() => setParams({ quizId: quiz.id })}
-                  >
-                    View attempts
-                  </button>
-                </article>
-              ))}
-              {!workState.data?.quizzes.length && <p className="muted">No quizzes in this course.</p>}
-            </div>
-          </section>
-          <section className="card card-body">
-            <h2>Assignments</h2>
-            <div className="course-item-list">
-              {(workState.data?.assignments ?? []).map((assignment) => (
-                <article key={assignment.id} className="course-content-item">
-                  <h3>{assignment.title}</h3>
-                  <button
-                    type="button"
-                    className={`btn btn-small${assignmentId === assignment.id ? '' : ' btn-outline'}`}
-                    onClick={() => setParams({ assignmentId: assignment.id })}
-                  >
-                    View submissions
-                  </button>
-                </article>
-              ))}
-              {!workState.data?.assignments.length && <p className="muted">No assignments in this course.</p>}
-            </div>
-          </section>
-        </div>
-      )}
-      <section className="section-gap">
-        {quizId && <QuizGrading quizId={quizId} />}
-        {assignmentId && <AssignmentGrading assignmentId={assignmentId} />}
-        {!quizId && !assignmentId && <Empty title="Choose a quiz or assignment to grade" />}
-      </section>
     </>
   );
 }

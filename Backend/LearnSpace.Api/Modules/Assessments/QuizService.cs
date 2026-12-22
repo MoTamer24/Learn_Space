@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LearnSpace.Api.Modules.Assessments;
 
-public class QuizService(AppDbContext db, EnrollmentService access)
+public class QuizService(AppDbContext db, EnrollmentService access, InboxService inbox)
 {
     public async Task<List<QuizDto>> ListForCourseAsync(Guid userId, Guid courseId, CancellationToken ct = default)
     {
@@ -255,6 +255,7 @@ public class QuizService(AppDbContext db, EnrollmentService access)
         attempt.Status = hasWritten ? AttemptStatus.PendingGrading : AttemptStatus.Graded;
         attempt.Score = hasWritten ? null : answers.Sum(a => a.AwardedPoints ?? 0);
         await db.SaveChangesAsync(ct);
+        await inbox.NotifyQuizSubmittedAsync(attempt, ct);
     }
 
     private async Task<Quiz> RequireQuizAsync(Guid quizId, CancellationToken ct)
@@ -288,8 +289,8 @@ public class QuizService(AppDbContext db, EnrollmentService access)
                     throw AppException.BadRequest("A multiple-choice question needs exactly one correct option.");
                 foreach (var option in options) Input.Required(option.Text, "Option text", 2000);
             }
-            else if (options.Count > 0)
-                throw AppException.BadRequest("Written questions cannot have options.");
+            else
+                throw AppException.BadRequest("Quizzes are multiple-choice only for now. Written questions will return with the AI features.");
         }
     }
 

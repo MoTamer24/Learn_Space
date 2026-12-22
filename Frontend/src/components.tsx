@@ -1,13 +1,13 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { API_BASE, resolveUrl, type Dto } from './api';
+import { API_BASE, get, resolveUrl, type Dto } from './api';
 import { useAuth } from './auth';
-import { courseLevelName, courseSubjectName, courseTeacherName, initials, plural, scheduleLabel, statusLabel } from './utils';
+import { DAYS, asArray, courseLevelName, courseSubjectName, courseTeacherName, dayName, formatTime, initials, plural, scheduleLabel, statusLabel } from './utils';
 
 export function Logo() {
   return (
     <span className="logo">
-      <span className="logo-mark" aria-hidden="true">🎓</span>
+      <span className="logo-mark" aria-hidden="true">L</span>
       LearnSpace
     </span>
   );
@@ -26,17 +26,19 @@ const STUDENT_NAV = [
 
 const TEACHER_NAV = [
   { to: '/teacher', label: 'Dashboard', icon: '⌂' },
-  { to: '/teacher/courses/new', label: 'Add course', icon: '＋' },
+  { to: '/teacher/courses', label: 'Courses', icon: '▤' },
+  { to: '/teacher/quizzes', label: 'Quizzes', icon: '?' },
+  { to: '/teacher/assignments', label: 'Assignments', icon: '✓' },
+  { to: '/teacher/inbox', label: 'Inbox', icon: '✉' },
   { to: '/teacher/students', label: 'Students', icon: '♙' },
-  { to: '/teacher/grading', label: 'Grading', icon: '✓' },
-  { to: '/profile', label: 'My Space / Profile', icon: '◉' },
+  { to: '/profile', label: 'Profile', icon: '◉' },
 ];
 
 const PAGE_TITLES: Record<string, string> = {
   '/student': 'Dashboard', '/explore': 'Explore courses', '/teachers': 'Teachers', '/my-courses': 'My courses',
   '/todo': 'To do', '/grades': 'Grades', '/profile': 'Profile', '/teacher': 'Teacher dashboard',
-  '/teacher/setup': 'Teacher setup', '/teacher/courses/new': 'Add course', '/teacher/students': 'Students',
-  '/teacher/grading': 'Grading',
+  '/teacher/setup': 'Teacher setup', '/teacher/courses': 'Courses', '/teacher/courses/new': 'Add course', '/teacher/quizzes': 'Quizzes',
+  '/teacher/assignments': 'Assignments', '/teacher/inbox': 'Inbox', '/teacher/students': 'Students', '/teacher/grading': 'Grading',
 };
 
 export function AppLayout() {
@@ -44,6 +46,15 @@ export function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const nav = user?.role === 'Teacher' ? TEACHER_NAV : STUDENT_NAV;
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (user?.role !== 'Teacher') return;
+    let cancelled = false;
+    get<Dto[]>('/teacher/inbox')
+      .then((items) => { if (!cancelled) setUnread(asArray(items).filter((i) => !i.isRead).length); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [user?.role, location.pathname]);
   const pageTitle = PAGE_TITLES[location.pathname] ?? (location.pathname.startsWith('/courses/') ? 'Course' : location.pathname.startsWith('/quizzes/') ? 'Quiz' : location.pathname.startsWith('/teacher/') ? 'Teaching' : 'LearnSpace');
 
   return (
@@ -56,7 +67,8 @@ export function AppLayout() {
           {nav.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.to === '/student' || item.to === '/teacher'} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
               <span className="sidebar-icon" aria-hidden="true">{item.icon}</span>
-              {item.label}
+              <span className="sidebar-label">{item.label}</span>
+              {item.to === '/teacher/inbox' && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</span>}
             </NavLink>
           ))}
         </nav>
@@ -346,4 +358,87 @@ export function preventDefault(handler: () => void) {
     e.preventDefault();
     handler();
   };
+}
+
+
+export function KpiCard({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: string; tone?: 'blue' | 'green' | 'amber' | 'red' }) {
+  return (
+    <article className={`kpi-card${tone ? ` kpi-${tone}` : ''}`}>
+      <span className="kpi-label">{label}</span>
+      <strong className="kpi-value">{value}</strong>
+      {hint && <span className="kpi-hint">{hint}</span>}
+    </article>
+  );
+}
+
+export function Meter({ percent, label, tone }: { percent?: number | null; label?: string; tone?: 'green' | 'amber' | 'red' }) {
+  const value = Math.max(0, Math.min(100, Math.round(percent ?? 0)));
+  const autoTone = tone ?? (value >= 70 ? 'green' : value >= 40 ? 'amber' : 'red');
+  return (
+    <div className="meter" aria-label={label ?? `${value}%`}>
+      <div className="meter-track" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`meter-fill meter-${autoTone}`} style={{ width: `${value}%` }} />
+      </div>
+      <span className="meter-value">{value}%</span>
+    </div>
+  );
+}
+
+export interface WeekEntry {
+  courseId?: string;
+  courseTitle?: string;
+  title?: string;
+  groupId?: string;
+  groupName?: string;
+  dayOfWeek?: string | number;
+  startTime?: string;
+  endTime?: string;
+  href?: string;
+}
+
+export function WeekView({ entries, title = 'This week', emptyText = 'No scheduled group sessions this week.' }: { entries: Dto[]; title?: string; emptyText?: string }) {
+  const today = DAYS[new Date().getDay()];
+  const byDay = DAYS.map((day) => ({
+    day,
+    items: entries
+      .filter((e) => dayName(e.dayOfWeek) === day)
+      .sort((a, b) => String(a.startTime ?? '').localeCompare(String(b.startTime ?? ''))),
+  }));
+  return (
+    <section className="panel-card week-panel" aria-label={title}>
+      <div className="section-heading">
+        <div>
+          <h2>{title}</h2>
+          <p className="muted">Scheduled group sessions, Sunday to Saturday.</p>
+        </div>
+        <span className="tag tag-gray">{plural(entries.length, 'session')}</span>
+      </div>
+      {entries.length ? (
+        <div className="week-grid" role="list">
+          {byDay.map(({ day, items }) => (
+            <div key={day} className={`week-day${day === today ? ' week-today' : ''}`} role="listitem" aria-label={day}>
+              <h3>{day.slice(0, 3)}{day === today && <span className="today-pill">Today</span>}</h3>
+              {items.length ? items.map((entry, i) => {
+                const content = (
+                  <>
+                    <strong>{entry.courseTitle ?? entry.title ?? 'Session'}</strong>
+                    {entry.groupName && <span>{entry.groupName}</span>}
+                    <span className="week-time">{formatTime(entry.startTime)}{entry.endTime ? `–${formatTime(entry.endTime)}` : ''}</span>
+                  </>
+                );
+                const key = `${entry.courseId ?? ''}-${entry.groupId ?? ''}-${day}-${entry.startTime}-${i}`;
+                return entry.href ? (
+                  <Link key={key} className="week-block" to={entry.href}>{content}</Link>
+                ) : (
+                  <div key={key} className="week-block">{content}</div>
+                );
+              }) : <span className="week-empty" aria-hidden="true">—</span>}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">{emptyText}</p>
+      )}
+    </section>
+  );
 }

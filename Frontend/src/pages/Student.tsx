@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, downloadFile, fetchObjectUrl, get, post, put, query, resolveUrl, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
-import { CourseCard, Empty, ErrorBox, Field, Loading, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag } from '../components';
+import { CourseCard, Empty, ErrorBox, Field, Loading, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag, WeekView } from '../components';
 import { useAction, useAsync } from '../hooks';
 import {
   asArray,
@@ -82,6 +82,52 @@ function TodoList({ items, compact = false }: { items: Dto[]; compact?: boolean 
   );
 }
 
+function HelpForm({ endpoint, questions, contextLabel }: { endpoint: string; questions?: Dto[]; contextLabel: string }) {
+  const action = useAction();
+  const [message, setMessage] = useState('');
+  const [questionId, setQuestionId] = useState('');
+  return (
+    <section className="panel-card help-card" aria-labelledby="help-heading">
+      <h2 id="help-heading">Ask your teacher</h2>
+      <p className="muted">Stuck on {contextLabel}? Send a short note and your teacher will see it in their inbox.</p>
+      <Notice error={action.error} notice={action.notice} />
+      <form
+        className="form-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!message.trim()) return;
+          void action.run(async () => {
+            await post(endpoint, questionId ? { message: message.trim(), questionId } : { message: message.trim() });
+            setMessage('');
+            setQuestionId('');
+          }, 'Sent to your teacher.');
+        }}
+      >
+        {questions && questions.length > 0 && (
+          <Field label="About which question? (optional)">
+            <select value={questionId} onChange={(e) => setQuestionId(e.target.value)}>
+              <option value="">General question</option>
+              {questions.map((q, i) => (
+                <option key={q.questionId ?? q.id ?? i} value={q.questionId ?? q.id}>
+                  Question {i + 1}: {String(q.prompt ?? '').slice(0, 80)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <Field label="I don't understand…">
+          <textarea rows={3} required value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write what is confusing you…" />
+        </Field>
+        <div className="form-actions">
+          <button type="submit" className="btn btn-outline" disabled={action.busy || !message.trim()}>
+            {action.busy ? 'Sending…' : 'Send to teacher'}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 export function StudentDashboard() {
   const { user } = useAuth();
   const dashboard = useAsync(() => get<Dto>('/dashboard/student'), []);
@@ -90,76 +136,66 @@ export function StudentDashboard() {
   const data = dashboard.data ?? {};
   const courses = asArray(data.courses);
   const upcoming = asArray(data.upcoming);
-  const schedule = asArray(data.weeklySchedule);
+  const schedule = asArray(data.weeklySchedule).map((entry) => ({
+    ...entry,
+    href: entry.courseId ? `/courses/${entry.courseId}` : undefined,
+  }));
 
   return (
     <>
       <PageHeader
         eyebrow="Student dashboard"
         title={`Welcome back${user ? `, ${user.displayName.split(' ')[0]}` : ''}`}
-        description={upcoming.length ? `You have ${plural(upcoming.length, 'item')} to do. Start with the next one below.` : 'Continue your courses or explore something new.'}
-        actions={<Link className="btn" to="/explore">Find a course</Link>}
+        description={upcoming.length ? `You have ${plural(upcoming.length, 'item')} to do. Start with the next one.` : 'You are all caught up. Continue a course or explore something new.'}
+        actions={<Link className="btn btn-outline" to="/explore">Find a course</Link>}
       />
 
-      <StatCards stats={{ enrolledCourses: data.enrolledCourseCount, completedLectures: data.completedLectureCount, upcomingWork: data.upcomingWorkCount }} />
-
-      <section className="panel-card next-up" aria-labelledby="next-up-heading">
-        <div className="section-heading">
-          <div>
-            <h2 id="next-up-heading">Next up</h2>
-            <p className="muted">Actionable quizzes and assignments, soonest first.</p>
-          </div>
-          <Link to="/todo" className="view-all">View all →</Link>
-        </div>
-        <TodoList items={upcoming.slice(0, 3)} compact />
-      </section>
-
-      <div className="dashboard-layout">
-        <section aria-labelledby="my-courses-heading">
+      <div className="dashboard-top-grid">
+        <section className="panel-card next-up" aria-labelledby="next-up-heading">
           <div className="section-heading">
-            <h2 id="my-courses-heading">My courses</h2>
-            <Link to="/my-courses" className="view-all">
-              View all →
-            </Link>
+            <div>
+              <h2 id="next-up-heading">Next up</h2>
+              <p className="muted">Actionable quizzes and assignments, soonest first.</p>
+            </div>
+            <Link to="/todo" className="view-all">View all →</Link>
+          </div>
+          <TodoList items={upcoming.slice(0, 4)} compact />
+        </section>
+
+        <section className="panel-card" aria-labelledby="my-courses-heading">
+          <div className="section-heading">
+            <div>
+              <h2 id="my-courses-heading">My courses</h2>
+              <p className="muted">{plural(courses.length, 'enrolled course')} · {plural(data.completedLectureCount ?? 0, 'completed lecture')}</p>
+            </div>
+            <Link to="/my-courses" className="view-all">All courses →</Link>
           </div>
           {courses.length ? (
-            <div className="grid">
-              {courses.map((course) => (
-                <CourseCard key={course.id} course={course} />
+            <ul className="course-list">
+              {courses.slice(0, 5).map((course) => (
+                <li key={course.id}>
+                  <div className="course-list-main">
+                    <span className="course-list-title"><strong>{course.title}</strong>{typeof course.progressPercent === 'number' && <span className="tag tag-blue">{Math.round(course.progressPercent)}%</span>}</span>
+                    <small>{courseTeacherName(course)} · {plural(course.lectureCount ?? 0, 'lecture')}</small>
+                    {typeof course.progressPercent === 'number' && <ProgressBar percent={course.progressPercent} />}
+                  </div>
+                  <div className="course-list-actions">
+                    <Link className="btn btn-small" to={`/courses/${course.id}`}>Continue</Link>
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <Empty title="No enrolled courses yet">
-              <p className="muted">Explore published courses and enroll with one click.</p>
-              <Link className="btn" to="/explore">
-                Explore courses
-              </Link>
-            </Empty>
+            <div className="inline-empty">
+              <strong>No enrolled courses yet.</strong>
+              <span>Explore published courses and enroll with one click.</span>
+              <Link className="btn" to="/explore">Explore courses</Link>
+            </div>
           )}
         </section>
-        <aside className="panel-card">
-          <div className="section-heading">
-            <h2>More upcoming</h2>
-            <Link to="/todo" className="view-all">
-              View all →
-            </Link>
-          </div>
-          <TodoList items={upcoming.slice(3, 6)} compact />
-          {schedule.length > 0 && (
-            <>
-              <h3 className="section-gap">This week</h3>
-              <ul className="plain-list">
-                {schedule.map((entry, i) => (
-                  <li key={`${entry.courseId}-${entry.groupId}-${entry.dayOfWeek}-${entry.startTime}-${i}`}>
-                    <strong>{entry.courseTitle ?? entry.title ?? 'Session'}</strong>
-                    <span className="muted"> · {scheduleLabel([entry])}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </aside>
       </div>
+
+      <WeekView entries={schedule} title="Your week" emptyText="No scheduled group sessions yet. Sessions appear here after you enroll in a course group." />
     </>
   );
 }
@@ -893,7 +929,7 @@ export function QuizPage() {
         />
         <p className="card-actions">
           <Link className="btn" to={`/teacher/quizzes/${quiz.id}/edit`}>Edit quiz</Link>
-          <Link className="btn btn-outline" to={`/teacher/grading?quizId=${quiz.id}`}>Grade attempts</Link>
+          <Link className="btn btn-outline" to={`/teacher/quizzes/${quiz.id}`}>View analytics</Link>
         </p>
       </>
     );
@@ -964,6 +1000,7 @@ export function QuizPage() {
       )}
 
       {attempt && isSubmitted && <AttemptResult attempt={attempt} quiz={quiz} />}
+      <HelpForm endpoint={`/quizzes/${id}/help`} questions={asArray(quiz.questions).length ? asArray(quiz.questions) : questions} contextLabel="this quiz" />
 
       {attempt && !isSubmitted && (
         <form
@@ -1136,6 +1173,7 @@ export function AssignmentPage() {
         </section>
       )}
 
+      {user?.role === 'Student' && <HelpForm endpoint={`/assignments/${assignmentId}/help`} contextLabel="this assignment" />}
       {user?.role === 'Student' && (
         <section className="card card-body section-gap">
           <h2>{submission ? 'Replace submission' : 'Submit your work'}</h2>

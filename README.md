@@ -67,7 +67,7 @@ Parent, Staff, and Admin are intentionally dormant in the base UI. Staff may bec
 - Courses with subject/level, cover image, draft/published state.
 - Groups are cohorts/sections inside a course: schedule + capacity live on the group, content lives on the course, and one enrollment record links student + course + group. A default Main group keeps enrollment one-click.
 - Lectures with basic real video upload (up to 1 GB), external-link resources, uploaded file resources, and student progress.
-- Manual quizzes (MCQ + written), one timed attempt, automatic MCQ grading, teacher grading for written answers.
+- Manual MCQ-only quizzes (until AI features), one timed attempt, automatic grading, teacher analytics per quiz/question/student.
 - Assignments with file submission, late handling, teacher grading/feedback.
 - Student dashboard, To do, grades, computed progress; teacher dashboard, students, grading queue, weekly schedule.
 - English UI for now; Arabic/RTL later.

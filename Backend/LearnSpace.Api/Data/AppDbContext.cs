@@ -44,6 +44,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<QuizAnswer> QuizAnswers => Set<QuizAnswer>();
     public DbSet<Assignment> Assignments => Set<Assignment>();
     public DbSet<AssignmentSubmission> AssignmentSubmissions => Set<AssignmentSubmission>();
+    public DbSet<TeacherInboxItem> TeacherInboxItems => Set<TeacherInboxItem>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -62,6 +63,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         configurationBuilder.Properties<QuestionStatus>().HaveConversion<string>();
         configurationBuilder.Properties<AttemptStatus>().HaveConversion<string>();
         configurationBuilder.Properties<SubmissionStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<InboxItemType>().HaveConversion<string>();
     }
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -222,6 +224,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Feedback).HasMaxLength(5000);
             e.HasOne<Assignment>().WithMany().HasForeignKey(x => x.AssignmentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<TeacherInboxItem>(e =>
+        {
+            e.HasIndex(x => new { x.TeacherUserId, x.IsRead, x.CreatedAt });
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Message).HasMaxLength(5000);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.TeacherUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 

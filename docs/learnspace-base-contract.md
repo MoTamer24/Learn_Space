@@ -64,3 +64,12 @@ Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, dura
 - `GET /learning/todo` student -> quiz/assignment items across enrolled courses.
 - `GET /learning/grades` student -> overall + per-course graded/pending items.
 - `GET /dashboard/student`, `GET /dashboard/teacher` -> stats, courses, upcoming work/grading, weekly schedule.
+
+## Teacher workspace (2026-12-22)
+
+- Quizzes are **MCQ-only** until the AI features arrive; written questions are rejected by the API and auto-grading is immediate.
+- `GET /api/teacher/quizzes` — teacher quiz list with attempt/submitted counts and average percent.
+- `GET /api/teacher/quizzes/{id}/analytics` — completion, average/median/high/low percent, score distribution, per-question correct percent and option distribution (hardest first), and per-student results with group.
+- `GET /api/teacher/assignments` and `GET /api/teacher/assignments/{id}` — assignment list/detail with enrolled/submitted/graded counts and submissions with group.
+- Teacher inbox: `GET /api/teacher/inbox`, `POST /api/teacher/inbox/{id}/read`, `POST /api/teacher/inbox/read-all`. Quiz/assignment submissions create inbox items automatically.
+- Student help notes: `POST /api/quizzes/{id}/help` (`{message, questionId?}`) and `POST /api/assignments/{id}/help` (`{message}`) create a help-request inbox item for the course teacher.
