@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help setup db-up db-down db-reset backend frontend dev build test clean
+.PHONY: help setup frontend-deps db-up db-down db-reset backend frontend dev build test clean
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -9,6 +9,12 @@ help: ## Show available commands
 setup: ## Install frontend dependencies and restore backend packages
 	cd Frontend && npm install
 	cd Backend && dotnet restore LearnSpace.sln
+
+frontend-deps: ## Install frontend dependencies when package-lock changed (e.g. after git pull)
+	@if [ ! -f Frontend/node_modules/.package-lock.json ] || [ Frontend/package-lock.json -nt Frontend/node_modules/.package-lock.json ]; then \
+		echo "Frontend dependencies changed — running npm install..."; \
+		cd Frontend && npm install; \
+	fi
 
 db-up: ## Start PostgreSQL (localhost:5433)
 	cd Backend && docker compose up -d
@@ -23,16 +29,16 @@ db-reset: ## Delete the local development database volume and start fresh
 backend: db-up ## Start PostgreSQL and run the API on http://localhost:5080
 	cd Backend/LearnSpace.Api && dotnet run
 
-frontend: ## Run the React app on http://localhost:5173
+frontend: frontend-deps ## Run the React app on http://localhost:5173
 	cd Frontend && npm run dev
 
-dev: db-up ## Start PostgreSQL, API, and frontend together (Ctrl+C stops API + frontend)
+dev: db-up frontend-deps ## Start PostgreSQL, API, and frontend together (Ctrl+C stops API + frontend)
 	@trap 'kill 0' INT TERM EXIT; \
 	(cd Backend/LearnSpace.Api && dotnet run) & \
 	(cd Frontend && npm run dev) & \
 	wait
 
-build: ## Build backend and frontend
+build: frontend-deps ## Build backend and frontend
 	cd Backend && dotnet build LearnSpace.sln -v:minimal
 	cd Frontend && npm run build
 
