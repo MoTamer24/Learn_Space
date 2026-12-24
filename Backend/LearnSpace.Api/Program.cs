@@ -162,25 +162,41 @@ var app = builder.Build();
 // ---------------------------------------------------------------------
 if (app.Environment.IsDevelopment())
 {
-    using var scope = app.Services.CreateScope();
-    var services = scope.ServiceProvider;
-    var db = services.GetRequiredService<AppDbContext>();
-
-    // If you have generated migrations (see README) they are applied.
-    // If not, the schema is created straight from the model so the project runs out of the box.
-    if (db.Database.GetMigrations().Any())
-        await db.Database.MigrateAsync();
-    else
-        await db.Database.EnsureCreatedAsync();
-
-    var roleManager = services.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-    foreach (var role in AppRoles.All)
+    // In Docker the database container can report healthy before its DNS name
+    // resolves reliably from the API container, so retry transient connection
+    // failures instead of crash-looping on the first attempt.
+    for (var attempt = 1; ; attempt++)
     {
-        if (!await roleManager.RoleExistsAsync(role))
-            await roleManager.CreateAsync(new IdentityRole<Guid>(role));
-    }
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            var services = scope.ServiceProvider;
+            var db = services.GetRequiredService<AppDbContext>();
 
-    await services.GetRequiredService<DbSeeder>().SeedAsync();
+            if (db.Database.GetMigrations().Any())
+                await db.Database.MigrateAsync();
+            else
+                await db.Database.EnsureCreatedAsync();
+
+            var roleManager = services.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+            foreach (var role in AppRoles.All)
+            {
+                if (!await roleManager.RoleExistsAsync(role))
+                    await roleManager.CreateAsync(new IdentityRole<Guid>(role));
+            }
+
+            await services.GetRequiredService<DbSeeder>().SeedAsync();
+            break;
+        }
+        catch (Exception ex) when (attempt < 15 && ex is Npgsql.NpgsqlException or System.Net.Sockets.SocketException)
+        {
+            app.Logger.LogWarning(
+                "Database not reachable yet (attempt {Attempt}/15): {Message}. Retrying in 2s...",
+                attempt, ex.Message);
+            Npgsql.NpgsqlConnection.ClearAllPools();
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------

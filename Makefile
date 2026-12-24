@@ -32,10 +32,11 @@ backend: db-up ## Start PostgreSQL and run the API on http://localhost:5080
 frontend: frontend-deps ## Run the React app on http://localhost:5173
 	cd Frontend && npm run dev
 
-dev: db-up frontend-deps ## Start PostgreSQL, API, and frontend together (Ctrl+C stops API + frontend)
+dev: db-up frontend-deps ## Start PostgreSQL, API, AI service, and frontend (Ctrl+C stops all)
 	@trap 'kill 0' INT TERM EXIT; \
 	(cd Backend/LearnSpace.Api && dotnet run) & \
 	(cd Frontend && npm run dev) & \
+	(cd ai_services && LECTURES_DIR=../Backend/LearnSpace.Api/storage FAKE_TRANSCRIBE=$${FAKE_TRANSCRIBE:-true} uvicorn app:app --port 8000) & \
 	wait
 
 build: frontend-deps ## Build backend and frontend
