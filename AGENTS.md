@@ -6,7 +6,7 @@ This file is the manifest for anyone (human or AI agent) working on LearnSpace. 
 
 LearnSpace is Mohamed's graduation project: an AI lecture-to-knowledge learning platform. The long-term idea is a personalized learning experience per student — Egyptian Arabic lectures are transcribed, summarized, indexed for RAG chat with citations, and turned into topic-tagged/personalized quizzes with mastery analytics (the "closed learning loop").
 
-**Current state:** the non-AI base application. Teachers publish courses/groups/lectures, students enroll, watch lectures, take manual MCQ quizzes, submit assignments, message teachers, and track progress/grades. AI features come later, on top of this base.
+**Current state:** the non-AI base application plus, on `feature/ai_transcript`, automatic lecture transcription. Teachers publish courses/groups/lectures, students enroll, watch lectures, take manual MCQ quizzes, submit assignments, message teachers, and track progress/grades. AI features come later, on top of this base.
 
 Read next, in order:
 
@@ -127,3 +127,26 @@ Cover what you touched, at minimum:
 ## Explicitly later — do not build early
 
 AI transcription/summarization/RAG/citations, AI question pool and personalized quizzes, mastery analytics, cheat detection, lecture slicer, payments, live sessions/attendance, notifications beyond inbox/chat, reviews/ratings, Parent/Admin UI, Staff BOT, Arabic/RTL, advanced video protection, refresh tokens, schedule-conflict warnings/timetable. Full list with reasoning: [`docs/later-list.md`](docs/later-list.md). If a request seems to need one of these, ask Mohamed first and keep the base working without it.
+
+## AI transcription decisions (feature/ai_transcript)
+
+- `ai_services/` was an empty gitlink (no `.gitmodules`, no teammate code), so the
+  FastAPI service there is new; there was no `transcribe.py`/RAG code to preserve.
+- One status: `Lecture.VideoStatus` = None/Uploaded/Transcribing/Transcribed/Failed
+  (+ `TranscriptionError`, attempts). Legacy `Ready` rows migrate to `Uploaded`.
+- The Lectures table is the queue: worker claims oldest Uploaded (Transcribing +
+  save before calling Python), resets Transcribing→Uploaded on startup, manual
+  retry only, no broker. Single API instance assumed for claiming.
+- Python contract: `POST /transcribe {lectureId,path}` (path relative to
+  `LECTURES_DIR`, escapes rejected) → `{duration,language,segments}` seconds.
+  FFmpeg mono 16 kHz temp audio, >30 min rejected, Gemini `gemini-transcribe-1`
+  verbatim + word timestamps + `ar-EG`, ~10s segments. `FAKE_TRANSCRIBE=true`
+  for keyless testing. `GEMINI_API_KEY` only in the ai container env.
+- Worker validates segments (non-empty, ordered, within duration, ≥80% coverage)
+  and replaces old segments + status in one SaveChanges.
+- Video: signed HMAC URL (30 min, `Ai:VideoSigningKey` from env in real deploys)
+  issued only to teacher/enrolled students; range processing on. The old
+  JWT video endpoint still works.
+- Root `docker-compose.yml`: api + ai + pgvector/pgvector:pg17, shared lectures
+  volume (ai read-only), persistent DB volume. `.env` is gitignored.
+- Still later: chunking, embeddings, RAG, summary, AI quizzes.

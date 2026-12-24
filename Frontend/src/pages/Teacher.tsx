@@ -712,7 +712,7 @@ export function LectureManagePage() {
     setHydrated(true);
   }, [lecture, hydrated]);
 
-  const hasVideo = Boolean(lecture && (lecture.videoStatus === 'Ready' || lecture.hasVideo || lecture.videoFileName));
+  const hasVideo = Boolean(lecture && (lecture.hasVideo || lecture.videoFileName));
   useEffect(() => {
     if (!hasVideo) return;
     let revoked = false;

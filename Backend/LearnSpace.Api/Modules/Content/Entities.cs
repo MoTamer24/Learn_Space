@@ -1,7 +1,10 @@
 namespace LearnSpace.Api.Modules.Content;
 
 public enum LectureStatus { Draft, Published }
-public enum LectureVideoStatus { None, Ready, Failed }
+/// Single status for the lecture video + transcription pipeline.
+/// None = no video, Uploaded = waiting, Transcribing = worker claimed it,
+/// Transcribed = segments saved, Failed = see TranscriptionError (manual retry).
+public enum LectureVideoStatus { None, Uploaded, Transcribing, Transcribed, Failed }
 public enum LectureResourceType { File, Link }
 
 public class Lecture
@@ -18,6 +21,10 @@ public class Lecture
     public string? VideoContentType { get; set; }
     public long? VideoSizeBytes { get; set; }
     public LectureVideoStatus VideoStatus { get; set; } = LectureVideoStatus.None;
+    public string? TranscriptionError { get; set; }
+    public int TranscriptionAttempts { get; set; }
+    public string? TranscriptLanguage { get; set; }
+    public double? DurationSeconds { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
@@ -48,4 +55,15 @@ public class LectureProgress
     public DateTime? CompletedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class TranscriptSegment
+{
+    public Guid Id { get; set; }
+    public Guid LectureId { get; set; }
+    public int Index { get; set; }
+    public double Start { get; set; }
+    public double End { get; set; }
+    public string Text { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

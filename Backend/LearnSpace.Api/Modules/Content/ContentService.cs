@@ -125,7 +125,10 @@ public class ContentService(
             lecture.VideoFileName = UploadValidator.CleanFileName(file.FileName);
             lecture.VideoContentType = UploadValidator.ContentTypeFor(file.FileName);
             lecture.VideoSizeBytes = file.Length;
-            lecture.VideoStatus = LectureVideoStatus.Ready;
+            lecture.VideoStatus = LectureVideoStatus.Uploaded;
+            lecture.TranscriptionError = null;
+            lecture.TranscriptLanguage = null;
+            lecture.DurationSeconds = null;
             await db.SaveChangesAsync(ct);
         }
         catch
@@ -294,6 +297,8 @@ public class ContentService(
                 lecture.ScheduledAt, lecture.Status, lecture.VideoStatus, lecture.VideoFileName,
                 lecture.VideoContentType, lecture.VideoSizeBytes,
                 lecture.VideoKey is null ? null : $"/api/courses/{lecture.CourseId}/lectures/{lecture.Id}/video",
+                lecture.VideoKey is not null,
+                lecture.TranscriptionError,
                 lectureProgress?.IsCompleted ?? false, lectureProgress?.WatchSeconds ?? 0,
                 resources.Where(r => r.LectureId == lecture.Id).Select(r => ToDto(lecture.CourseId, r)).ToList(),
                 quizzes.Where(q => q.LectureId == lecture.Id)

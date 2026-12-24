@@ -346,3 +346,22 @@ sequenceDiagram
 - [`AGENTS.md`](AGENTS.md) — guide and decision log for developers and AI agents working on this repo.
 - [`docs/learnspace-base-contract.md`](docs/learnspace-base-contract.md) — API contract details.
 - [`docs/later-list.md`](docs/later-list.md) — deliberately deferred work; do not build it early without asking.
+
+## AI transcription (feature/ai_transcript)
+
+Teacher uploads a lecture video → API returns 202 with status `Uploaded` → a
+background worker claims it (`Transcribing`), calls the Python service in
+`ai_services/`, validates the segments, and saves them (`Transcribed`, or
+`Failed` with a clean error + manual retry). The lecture page shows the
+transcript under the video (RTL Arabic, click a line to seek, current line
+highlighted) and streams via a short-lived HMAC-signed URL with range support.
+
+Run everything with Docker (copy `.env.example` to `.env` first;
+`GEMINI_API_KEY` goes to the ai container only, or set `FAKE_TRANSCRIBE=true`):
+
+```bash
+make stack-up    # api :5080, ai :8000, postgres :5433
+```
+
+Local dev without Docker: `make ai` (needs `pip install -r ai_services/requirements.txt`
+and ffmpeg), then `make dev`. Lectures over 30 minutes are rejected for now.

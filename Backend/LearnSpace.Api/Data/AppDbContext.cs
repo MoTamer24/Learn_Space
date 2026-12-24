@@ -36,6 +36,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Lecture> Lectures => Set<Lecture>();
     public DbSet<LectureResource> LectureResources => Set<LectureResource>();
     public DbSet<LectureProgress> LectureProgress => Set<LectureProgress>();
+    public DbSet<TranscriptSegment> TranscriptSegments => Set<TranscriptSegment>();
 
     public DbSet<Quiz> Quizzes => Set<Quiz>();
     public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
@@ -161,6 +162,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Title).HasMaxLength(200);
             e.Property(x => x.Description).HasMaxLength(5000);
             e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<TranscriptSegment>(e =>
+        {
+            e.HasIndex(x => new { x.LectureId, x.Index }).IsUnique();
+            e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<LectureResource>(e =>
         {

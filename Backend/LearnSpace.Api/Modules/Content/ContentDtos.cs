@@ -43,6 +43,8 @@ public record LectureDto(
     string? VideoContentType,
     long? VideoSizeBytes,
     string? VideoUrl,
+    bool HasVideo,
+    string? TranscriptionError,
     bool IsCompleted,
     int WatchSeconds,
     List<LectureResourceDto> Resources,
@@ -57,3 +59,15 @@ public record ResourceLinkRequest(
 
 public record LectureProgressRequest(bool IsCompleted, [param: Range(0, 10000000)] int WatchSeconds);
 public record LectureProgressDto(Guid LectureId, bool IsCompleted, int WatchSeconds, DateTime? CompletedAt);
+
+public record TranscriptionStatusDto(
+    Guid LectureId, LectureVideoStatus Status, string? Error, int Attempts,
+    string? Language, double? DurationSeconds, int SegmentCount);
+
+public record TranscriptSegmentDto(int Index, double Start, double End, string Text);
+
+public record TranscriptDto(
+    Guid LectureId, LectureVideoStatus Status, string? Error,
+    string? Language, double? DurationSeconds, List<TranscriptSegmentDto> Segments);
+
+public record SignedVideoUrlDto(string Url, DateTime ExpiresAt);
