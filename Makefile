@@ -47,7 +47,7 @@ test: build ## Build everything (API E2E is run separately against a fresh DB)
 clean: ## Remove frontend build output
 	rm -rf Frontend/dist
 
-stack-up: ## Full Docker stack: API + AI transcription + PostgreSQL (needs .env)
+stack-up: ## Full Docker stack: web + API + AI transcription + PostgreSQL (needs .env)
 	docker compose up -d --build
 
 stack-down: ## Stop the full Docker stack

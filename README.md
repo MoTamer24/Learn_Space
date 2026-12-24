@@ -360,7 +360,7 @@ Run everything with Docker (copy `.env.example` to `.env` first;
 `GEMINI_API_KEY` goes to the ai container only, or set `FAKE_TRANSCRIBE=true`):
 
 ```bash
-make stack-up    # api :5080, ai :8000, postgres :5433
+make stack-up    # web :5173, api :5080, ai :8000, postgres :5433
 ```
 
 Local dev without Docker: `make ai` (needs `pip install -r ai_services/requirements.txt`
