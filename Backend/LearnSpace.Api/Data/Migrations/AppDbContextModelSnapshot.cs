@@ -859,6 +859,9 @@ namespace LearnSpace.Api.Data.Migrations
                         .HasMaxLength(5000)
                         .HasColumnType("character varying(5000)");
 
+                    b.Property<double?>("DurationSeconds")
+                        .HasColumnType("double precision");
+
                     b.Property<DateTime?>("ScheduledAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -873,6 +876,15 @@ namespace LearnSpace.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("TranscriptLanguage")
+                        .HasColumnType("text");
+
+                    b.Property<int>("TranscriptionAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TranscriptionError")
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -985,6 +997,39 @@ namespace LearnSpace.Api.Data.Migrations
                     b.HasIndex("LectureId");
 
                     b.ToTable("LectureResources");
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.TranscriptSegment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double>("End")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("Index")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("LectureId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Start")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LectureId", "Index")
+                        .IsUnique();
+
+                    b.ToTable("TranscriptSegments");
                 });
 
             modelBuilder.Entity("LearnSpace.Api.Modules.Enrollments.Enrollment", b =>
@@ -1744,6 +1789,15 @@ namespace LearnSpace.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("LearnSpace.Api.Modules.Content.LectureResource", b =>
+                {
+                    b.HasOne("LearnSpace.Api.Modules.Content.Lecture", null)
+                        .WithMany()
+                        .HasForeignKey("LectureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.TranscriptSegment", b =>
                 {
                     b.HasOne("LearnSpace.Api.Modules.Content.Lecture", null)
                         .WithMany()

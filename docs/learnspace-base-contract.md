@@ -88,3 +88,15 @@ Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, dura
 ## Delete confirmation (2026-12-22)
 
 - Teacher DELETE endpoints (topics, lectures, lecture resources, quizzes, assignments, assignment attachments) require the `X-Confirm-Password` header with the teacher's account password, verified server-side. Missing/wrong password returns 403 and nothing is deleted.
+
+## Transcription endpoints (feature/ai_transcript)
+
+- `POST /api/courses/{courseId}/lectures/{lectureId}/video` now returns **202**
+  with the lecture DTO; `videoStatus` starts as `Uploaded`, `hasVideo` is true.
+- `GET .../lectures/{lectureId}/transcription` → `{lectureId,status,error,attempts,language,durationSeconds,segmentCount}` (teacher/enrolled).
+- `GET .../lectures/{lectureId}/transcript` → `{lectureId,status,error,language,durationSeconds,segments:[{index,start,end,text}]}` ordered by index.
+- `POST .../lectures/{lectureId}/transcription/retry` (teacher owner) → 202 status DTO.
+- `GET .../lectures/{lectureId}/video-url` → `{url,expiresAt}` signed URL (teacher/enrolled).
+- `GET .../lectures/{lectureId}/video-signed?exp&sig` → video stream, range supported, signature+expiry validated.
+- Lecture DTO gained `hasVideo` and `transcriptionError`; `videoStatus` values:
+  `None|Uploaded|Transcribing|Transcribed|Failed`.

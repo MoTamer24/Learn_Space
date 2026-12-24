@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, downloadFile, fetchObjectUrl, get, post, put, query, resolveUrl, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
@@ -632,7 +632,7 @@ export function CourseDetailPage() {
                     </span>
                     {lecture.description && <span className="muted">{lecture.description}</span>}
                     <span className="lecture-availability">
-                      <span>{lecture.videoStatus === 'Ready' ? '✓ Video' : '— Video'}</span>
+                      <span>{lecture.hasVideo ? '✓ Video' : '— Video'}</span>
                       <span>{asArray(lecture.resources).length ? `✓ ${asArray(lecture.resources).length} resources` : '— Resources'}</span>
                       <span>{asArray(lecture.quizzes).length ? '✓ Quiz' : '— Quiz'}</span>
                       {lecture.isCompleted ? <span className="tag tag-success">Completed</span> : null}
@@ -716,6 +716,13 @@ export function CourseDetailPage() {
   );
 }
 
+function formatTimestamp(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
 export function LecturePage() {
   const { courseId, lectureId } = useParams();
   const { user } = useAuth();
@@ -723,6 +730,10 @@ export function LecturePage() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [completed, setCompleted] = useState(false);
+  const [transcript, setTranscript] = useState<Dto | null>(null);
+  const [activeSegment, setActiveSegment] = useState(-1);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const segmentRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const detail = useAsync(async () => {
     const [course, lectures] = await Promise.all([
@@ -734,32 +745,45 @@ export function LecturePage() {
   }, [courseId, lectureId]);
 
   const lecture = detail.data?.lecture;
-  const hasVideo = Boolean(lecture && lecture.videoStatus === 'Ready');
+  const hasVideo = Boolean(lecture && lecture.hasVideo);
 
   useEffect(() => {
     setCompleted(Boolean(lecture?.isCompleted));
   }, [lecture?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    let revoked = false;
-    let objectUrl: string | null = null;
+    let cancelled = false;
     setVideoUrl(null);
     setVideoError(null);
     if (!lecture || !hasVideo) return;
-    fetchObjectUrl(`/courses/${courseId}/lectures/${lectureId}/video`)
-      .then((url) => {
-        objectUrl = url;
-        if (revoked) URL.revokeObjectURL(url);
-        else setVideoUrl(url);
+    get<Dto>(`/courses/${courseId}/lectures/${lectureId}/video-url`)
+      .then((data) => {
+        if (!cancelled) setVideoUrl(resolveUrl(String(data.url ?? '')) ?? null);
       })
       .catch((err) => {
-        if (!revoked) setVideoError(err instanceof Error ? err.message : 'Could not load the video.');
+        if (!cancelled) setVideoError(err instanceof Error ? err.message : 'Could not load the video.');
       });
-    return () => {
-      revoked = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
+    return () => { cancelled = true; };
   }, [courseId, lectureId, hasVideo, lecture?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    const load = async () => {
+      try {
+        const data = await get<Dto>(`/courses/${courseId}/lectures/${lectureId}/transcript`);
+        if (cancelled) return;
+        setTranscript(data);
+        if (data.status === 'Uploaded' || data.status === 'Transcribing') {
+          timer = window.setTimeout(load, 4000);
+        }
+      } catch {
+        if (!cancelled) setTranscript(null);
+      }
+    };
+    if (lecture) void load();
+    return () => { cancelled = true; if (timer) window.clearTimeout(timer); };
+  }, [courseId, lectureId, lecture?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (detail.loading) return <Loading label="Loading lecture…" />;
   if (detail.error) return <ErrorBox message={detail.error} onRetry={detail.reload} />;
@@ -810,10 +834,20 @@ export function LecturePage() {
           <div className="lecture-player">
             {videoUrl ? (
               <video
+                ref={videoRef}
                 controls
                 playsInline
                 preload="metadata"
                 src={videoUrl}
+                onTimeUpdate={(e) => {
+                  const t = e.currentTarget.currentTime;
+                  const segs = asArray(transcript?.segments);
+                  const idx = segs.findIndex((seg) => t >= Number(seg.start) && t < Number(seg.end));
+                  if (idx !== activeSegment) {
+                    setActiveSegment(idx);
+                    if (idx >= 0) segmentRefs.current[idx]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                  }
+                }}
                 onPause={(e) => saveProgress(completed, e.currentTarget.currentTime)}
                 onEnded={(e) => {
                   setCompleted(true);
@@ -915,6 +949,47 @@ export function LecturePage() {
           </section>
         </aside>
       </div>
+
+
+      <section className="card card-body section-gap" aria-labelledby="transcript-heading">
+        <h2 id="transcript-heading">Transcript</h2>
+        {!transcript || transcript.status === 'None' ? (
+          <p className="muted">No transcript yet. Upload a video and it will be transcribed automatically.</p>
+        ) : transcript.status === 'Uploaded' || transcript.status === 'Transcribing' ? (
+          <p className="muted">⏳ Transcribing lecture… this updates automatically.</p>
+        ) : transcript.status === 'Failed' ? (
+          <>
+            <p className="muted">Transcription failed{transcript.error ? `: ${transcript.error}` : '.'}</p>
+            {user?.role === 'Teacher' && (
+              <button type="button" className="btn" disabled={action.busy}
+                onClick={() => void action.run(async () => {
+                  await post(`/courses/${courseId}/lectures/${lectureId}/transcription/retry`, {});
+                  setTranscript({ ...transcript, status: 'Uploaded', error: null });
+                  window.setTimeout(() => window.location.reload(), 6000);
+                }, 'Transcription queued again.')}>
+                Retry transcription
+              </button>
+            )}
+          </>
+        ) : (
+          <div className="transcript-panel">
+            {asArray(transcript.segments).map((seg, i) => (
+              <button key={seg.index ?? i} type="button"
+                ref={(el) => { segmentRefs.current[i] = el; }}
+                className={`transcript-line${i === activeSegment ? ' active' : ''}`}
+                onClick={() => {
+                  if (videoRef.current) {
+                    videoRef.current.currentTime = Number(seg.start);
+                    void videoRef.current.play().catch(() => undefined);
+                  }
+                }}>
+                <span className="transcript-time">{formatTimestamp(Number(seg.start))}</span>
+                <span className="transcript-text" dir="rtl" lang="ar">{seg.text}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
 
       <nav className="lecture-pager" aria-label="Lecture navigation">
         {index > 0 && (

@@ -1,0 +1,56 @@
+# Full stack: API + AI transcription + PostgreSQL (pgvector-ready).
+# Copy .env.example to .env and set GEMINI_API_KEY (ai container only).
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: learnspace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-learnspace_dev}
+      POSTGRES_DB: learnspace
+    ports:
+      - "5433:5432"
+    volumes:
+      - learnspace-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U learnspace -d learnspace"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  ai:
+    build: ./ai_services
+    restart: unless-stopped
+    environment:
+      LECTURES_DIR: /data/lectures
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      FAKE_TRANSCRIBE: ${FAKE_TRANSCRIBE:-false}
+    volumes:
+      - learnspace-lectures:/data/lectures:ro
+    ports:
+      - "8000:8000"
+
+  api:
+    build: ./Backend/LearnSpace.Api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Default: Host=db;Port=5432;Database=learnspace;Username=learnspace;Password=${POSTGRES_PASSWORD:-learnspace_dev}
+      Storage__RootPath: /data/lectures
+      Ai__TranscriptionBaseUrl: http://ai:8000
+      NO_PROXY: ai,db,localhost,127.0.0.1
+      Ai__VideoSigningKey: ${VIDEO_SIGNING_KEY:-DEV-ONLY-REPLACE-ME-video-signing-key-at-least-32-chars}
+      Jwt__Key: ${JWT_KEY:-DEV-ONLY-REPLACE-ME-with-a-long-random-secret-of-at-least-32-characters}
+    volumes:
+      - learnspace-lectures:/data/lectures
+    ports:
+      - "5080:5080"
+
+volumes:
+  learnspace-pgdata:
+  learnspace-lectures:

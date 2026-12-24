@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help setup frontend-deps db-up db-down db-reset backend frontend dev build test clean
+.PHONY: help setup frontend-deps db-up db-down db-reset backend frontend dev build test clean stack-up stack-down ai
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -46,3 +46,12 @@ test: build ## Build everything (API E2E is run separately against a fresh DB)
 
 clean: ## Remove frontend build output
 	rm -rf Frontend/dist
+
+stack-up: ## Full Docker stack: API + AI transcription + PostgreSQL (needs .env)
+	docker compose up -d --build
+
+stack-down: ## Stop the full Docker stack
+	docker compose down
+
+ai: ## Run AI transcription service locally (FAKE_TRANSCRIBE=true for no-Gemini mode)
+	cd ai_services && LECTURES_DIR=../Backend/LearnSpace.Api/storage uvicorn app:app --port 8000

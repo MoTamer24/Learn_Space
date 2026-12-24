@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LearnSpace.Api.Modules.Content;
 
 [ApiController, Route("api/courses/{courseId:guid}"), Authorize]
-public class ContentController(ContentService content, PasswordConfirmationService passwordConfirmation) : ControllerBase
+public class ContentController(ContentService content, TranscriptionService transcription, PasswordConfirmationService passwordConfirmation) : ControllerBase
 {
     [HttpGet("topics")]
     public Task<List<TopicDto>> Topics(Guid courseId, CancellationToken ct)
@@ -56,8 +56,35 @@ public class ContentController(ContentService content, PasswordConfirmationServi
 
     [HttpPost("lectures/{lectureId:guid}/video"), Authorize(Roles = AppRoles.Teacher), Consumes("multipart/form-data")]
     [RequestSizeLimit(1024L * 1024 * 1024)]
-    public Task<LectureDto> UploadVideo(Guid courseId, Guid lectureId, IFormFile file, CancellationToken ct)
-        => content.UploadVideoAsync(User.GetUserId(), courseId, lectureId, file, ct);
+    public async Task<ActionResult<LectureDto>> UploadVideo(Guid courseId, Guid lectureId, IFormFile file, CancellationToken ct)
+    {
+        // 202: video stored, transcription runs in the background.
+        var lecture = await content.UploadVideoAsync(User.GetUserId(), courseId, lectureId, file, ct);
+        return Accepted($"/api/courses/{courseId}/lectures/{lectureId}/transcription", lecture);
+    }
+
+    [HttpGet("lectures/{lectureId:guid}/transcription")]
+    public Task<TranscriptionStatusDto> TranscriptionStatus(Guid courseId, Guid lectureId, CancellationToken ct)
+        => transcription.StatusAsync(User.GetUserId(), courseId, lectureId, ct);
+
+    [HttpGet("lectures/{lectureId:guid}/transcript")]
+    public Task<TranscriptDto> Transcript(Guid courseId, Guid lectureId, CancellationToken ct)
+        => transcription.TranscriptAsync(User.GetUserId(), courseId, lectureId, ct);
+
+    [HttpPost("lectures/{lectureId:guid}/transcription/retry"), Authorize(Roles = AppRoles.Teacher)]
+    public async Task<ActionResult<TranscriptionStatusDto>> RetryTranscription(Guid courseId, Guid lectureId, CancellationToken ct)
+        => Accepted(await transcription.RetryAsync(User.GetUserId(), courseId, lectureId, ct));
+
+    [HttpGet("lectures/{lectureId:guid}/video-url")]
+    public Task<SignedVideoUrlDto> VideoUrl(Guid courseId, Guid lectureId, CancellationToken ct)
+        => transcription.SignedVideoUrlAsync(User.GetUserId(), courseId, lectureId, ct);
+
+    [HttpGet("lectures/{lectureId:guid}/video-signed"), AllowAnonymous]
+    public async Task<IActionResult> SignedVideo(Guid courseId, Guid lectureId, long exp, string? sig, CancellationToken ct)
+    {
+        var (stream, contentType) = await transcription.OpenSignedVideoAsync(courseId, lectureId, exp, sig, ct);
+        return File(stream, contentType, enableRangeProcessing: true);
+    }
 
     [HttpGet("lectures/{lectureId:guid}/video")]
     public async Task<IActionResult> Video(Guid courseId, Guid lectureId, CancellationToken ct)
