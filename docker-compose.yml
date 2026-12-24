@@ -1,4 +1,4 @@
-# Full stack: API + AI transcription + PostgreSQL (pgvector-ready).
+# Full stack: web + API + AI transcription + PostgreSQL (pgvector-ready).
 # Copy .env.example to .env and set GEMINI_API_KEY (ai container only).
 services:
   db:
@@ -50,6 +50,18 @@ services:
       - learnspace-lectures:/data/lectures
     ports:
       - "5080:5080"
+
+  web:
+    build:
+      context: ./Frontend
+      args:
+        # Browser-side URL of the API (baked into the bundle at build time).
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:5080/api}
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
 
 volumes:
   learnspace-pgdata:
