@@ -40,6 +40,9 @@ services:
         condition: service_started
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      # .NET DNS resolution against Docker's embedded DNS can fail with
+      # EAGAIN ("Resource temporarily unavailable") when IPv6 lookups are on.
+      DOTNET_SYSTEM_NET_DISABLEIPV6: "1"
       ConnectionStrings__Default: Host=db;Port=5432;Database=learnspace;Username=learnspace;Password=${POSTGRES_PASSWORD:-learnspace_dev}
       Storage__RootPath: /data/lectures
       Ai__TranscriptionBaseUrl: http://ai:8000
