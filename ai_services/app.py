@@ -4,7 +4,7 @@ POST /transcribe {lectureId, path} -> {duration, language, segments:[{start,end,
 path is relative to LECTURES_DIR. FAKE_TRANSCRIBE=true returns fixed Arabic
 segments without calling Gemini (still validates path + duration).
 """
-import os, re, subprocess, tempfile
+import base64, json, logging, os, re, subprocess, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -12,10 +12,14 @@ from pydantic import BaseModel
 LECTURES_DIR = Path(os.environ.get("LECTURES_DIR", "/data/lectures")).resolve()
 FAKE = os.environ.get("FAKE_TRANSCRIBE", "").lower() in ("1", "true", "yes")
 MAX_SECONDS = int(os.environ.get("MAX_AUDIO_SECONDS", "1800"))  # 30 minutes
+PROVIDER = os.environ.get("TRANSCRIBE_PROVIDER", "gemini").lower()
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-transcribe-1")
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "openai/whisper-large-v3:free")
 LANGUAGE = os.environ.get("TRANSCRIBE_LANGUAGE", "ar-EG")
 
 app = FastAPI(title="LearnSpace AI transcription")
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("ai_services")
 
 class TranscribeRequest(BaseModel):
     lectureId: str
@@ -23,7 +27,8 @@ class TranscribeRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "fake": FAKE, "model": MODEL}
+    return {"status": "ok", "fake": FAKE, "provider": PROVIDER,
+            "model": OPENROUTER_MODEL if PROVIDER == "openrouter" else MODEL}
 
 def resolve_path(rel: str) -> Path:
     candidate = (LECTURES_DIR / rel).resolve()
@@ -105,22 +110,87 @@ def gemini_words(audio: Path):
         raise HTTPException(503, "google-genai is not installed on the AI service.")
     client = genai.Client(http_options={"api_version": "v1beta"})
     uploaded = client.files.upload(file=str(audio))
-    response = client.interactions.create(
-        model=MODEL,
-        input=[{"type": "audio", "uri": uploaded.uri,
-                "mime_type": getattr(uploaded, "mime_type", None) or "audio/wav"}],
-        generation_config={"transcription_config": {
-            "language_codes": [LANGUAGE],
-            # verbatim mode (smart off) is required for word timestamps
-            "mode": {"type": "verbatim", "timestamp_granularities": ["word"]},
-        }},
-    )
+    # Free-tier capacity errors (503) are transient: retry a few times with
+    # backoff before declaring the transcription failed.
+    last_exc = None
+    for attempt, delay in enumerate([0, 5, 10, 20, 40]):
+        if delay:
+            log.warning("Gemini attempt %d failed (%s); retrying in %ds",
+                        attempt, type(last_exc).__name__, delay)
+            time.sleep(delay)
+        try:
+            response = client.interactions.create(
+                model=MODEL,
+                input=[{"type": "audio", "uri": uploaded.uri,
+                        "mime_type": getattr(uploaded, "mime_type", None) or "audio/wav"}],
+                generation_config={"transcription_config": {
+                    "language_codes": [LANGUAGE],
+                    # verbatim mode (smart off) is required for word timestamps
+                    "mode": {"type": "verbatim", "timestamp_granularities": ["word"]},
+                }},
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            if "503" not in str(exc) and type(exc).__name__ != "InternalServerError":
+                raise
+    else:
+        raise last_exc
     data = response.model_dump() if hasattr(response, "model_dump") else {}
     words = []
     collect_words(data, words)
     if not words:
         raise HTTPException(502, "Gemini returned no word timestamps for this lecture.")
     return words
+
+def openrouter_words(audio: Path):
+    key = os.environ.get("OPENROUTER_API_KEY")
+    if not key:
+        raise HTTPException(503, "OPENROUTER_API_KEY is not configured on the AI service.")
+    payload = json.dumps({
+        "model": OPENROUTER_MODEL,
+        "input_audio": {"data": base64.b64encode(audio.read_bytes()).decode(),
+                        "format": "wav"},
+        "language": LANGUAGE.split("-")[0],
+        "response_format": "verbose_json",
+        "timestamp_granularities": ["word", "segment"],
+    }).encode()
+    last_exc = None
+    for attempt, delay in enumerate([0, 5, 10, 20, 40]):  # exponential backoff
+        if delay:
+            log.warning("OpenRouter attempt %d failed (%s); retrying in %ds",
+                        attempt, last_exc, delay)
+            time.sleep(delay)
+        req = urllib.request.Request(
+            "https://openrouter.ai/api/v1/audio/transcriptions", data=payload,
+            headers={"Authorization": f"Bearer {key}",
+                     "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=1800) as resp:
+                data = json.loads(resp.read())
+            break
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode(errors="replace")[:300]
+            last_exc = f"HTTP {exc.code}: {body}"
+            if exc.code not in (408, 429, 500, 502, 503, 504):
+                raise HTTPException(502, f"OpenRouter failed: {last_exc}")
+        except urllib.error.URLError as exc:
+            last_exc = str(exc)
+    else:
+        raise HTTPException(502, f"OpenRouter failed after retries: {last_exc}")
+    words = [{"start": float(w["start"]), "end": float(w["end"]),
+              "text": str(w.get("word") or w.get("text") or "").strip()}
+             for w in data.get("words") or []]
+    words = [w for w in words if w["text"]]
+    if words:
+        return words
+    segments = [{"start": float(sg["start"]), "end": float(sg["end"]),
+                 "text": str(sg.get("text") or "").strip()}
+                for sg in data.get("segments") or []]
+    segments = [sg for sg in segments if sg["text"]]
+    if segments:
+        return segments
+    raise HTTPException(502, "OpenRouter returned no timestamps for this lecture.")
 
 FAKE_SEGMENTS = [
     {"start": 0.0, "end": 4.5, "text": "أهلاً بكم في محاضرة اليوم، هنتكلم عن أساسيات الموضوع."},
@@ -142,11 +212,17 @@ def transcribe(req: TranscribeRequest):
         return {"duration": duration, "language": LANGUAGE, "segments": segments}
     audio = extract_audio(src)
     try:
-        words = gemini_words(audio)
+        words = openrouter_words(audio) if PROVIDER == "openrouter" else gemini_words(audio)
     except HTTPException:
         raise
-    except Exception as exc:  # never leak key/stack to caller
-        raise HTTPException(502, f"Transcription provider failed: {type(exc).__name__}")
+    except Exception as exc:  # full detail in server logs; safe summary to caller
+        log.exception("Transcription failed")
+        detail = str(exc)
+        for secret in (os.environ.get("GEMINI_API_KEY", ""), os.environ.get("OPENROUTER_API_KEY", "")):
+            if secret:
+                detail = detail.replace(secret, "***")
+        detail = detail[:300]
+        raise HTTPException(502, f"Transcription provider failed: {type(exc).__name__}: {detail}")
     finally:
         audio.unlink(missing_ok=True)
     segments = group_segments(words)

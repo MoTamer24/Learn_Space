@@ -25,6 +25,10 @@ services:
       LECTURES_DIR: /data/lectures
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       FAKE_TRANSCRIBE: ${FAKE_TRANSCRIBE:-false}
+      TRANSCRIBE_PROVIDER: ${TRANSCRIBE_PROVIDER:-gemini}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-transcribe-1}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/whisper-large-v3:free}
     volumes:
       - learnspace-lectures:/data/lectures:ro
     ports:
