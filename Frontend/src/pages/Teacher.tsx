@@ -713,6 +713,13 @@ export function LectureManagePage() {
   }, [lecture, hydrated]);
 
   const hasVideo = Boolean(lecture && (lecture.hasVideo || lecture.videoFileName));
+  const transcriptionStatus = String(lecture?.videoStatus ?? 'None');
+  useEffect(() => {
+    if (transcriptionStatus !== 'Uploaded' && transcriptionStatus !== 'Transcribing') return;
+    const timer = setInterval(() => detail.reload(), 5000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcriptionStatus]);
   useEffect(() => {
     if (!hasVideo) return;
     let revoked = false;
@@ -765,6 +772,25 @@ export function LectureManagePage() {
       <section className="card card-body section-gap" aria-labelledby="lecture-video-heading">
         <h2 id="lecture-video-heading">Lecture video</h2>
         <p className="muted">{hasVideo ? `Video: ${lecture.videoFileName ?? 'uploaded'}` : 'No video uploaded yet.'}</p>
+        {hasVideo && (
+          <p className="muted">
+            Transcript: <strong>{transcriptionStatus}</strong>
+            {transcriptionStatus === 'Uploaded' || transcriptionStatus === 'Transcribing'
+              ? ' — processing automatically, this page refreshes itself.'
+              : transcriptionStatus === 'Transcribed'
+                ? ' — open Preview as student to see the synced transcript.'
+                : transcriptionStatus === 'Failed'
+                  ? ` — ${lecture.transcriptionError ?? 'transcription failed.'}`
+                  : ''}
+            {transcriptionStatus === 'Failed' && (
+              <> <button type="button" className="btn btn-small" disabled={action.busy}
+                onClick={() => void action.run(async () => {
+                  await post(`/courses/${courseId}/lectures/${lecture.id}/transcription/retry`, {});
+                  detail.reload();
+                }, 'Transcription queued again.')}>Retry transcription</button></>
+            )}
+          </p>
+        )}
         {videoUrl && <video className="lecture-video" controls src={videoUrl} />}
         <form className="inline-form" onSubmit={(e) => {
           e.preventDefault();
