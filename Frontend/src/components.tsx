@@ -49,6 +49,7 @@ export function AppLayout() {
   const location = useLocation();
   const nav = user?.role === 'Teacher' ? TEACHER_NAV : STUDENT_NAV;
   const [chatUnread, setChatUnread] = useState(0);
+  const [navOpen, setNavOpen] = useState(false);
   const [inboxUnread, setInboxUnread] = useState(0);
   useEffect(() => {
     if (!user) return;
@@ -67,10 +68,24 @@ export function AppLayout() {
     return () => { cancelled = true; };
   }, [user?.id, user?.role, location.pathname]);
   const pageTitle = PAGE_TITLES[location.pathname] ?? (location.pathname.startsWith('/courses/') ? 'Course' : location.pathname.startsWith('/messages/') ? 'Messages' : location.pathname.startsWith('/quizzes/') ? 'Quiz' : location.pathname.startsWith('/teacher/') ? 'Teaching' : 'LearnSpace');
+  useEffect(() => { setNavOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    document.title = `${pageTitle} · LearnSpace`;
+    window.scrollTo({ top: 0 });
+    document.getElementById('main-content')?.focus({ preventScroll: true });
+  }, [location.pathname, pageTitle]);
+  useEffect(() => {
+    document.body.style.overflow = navOpen ? 'hidden' : '';
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); };
+  }, [navOpen]);
 
   return (
     <div className="app-shell">
-      <aside className="sidebar" aria-label="Main navigation">
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      {navOpen && <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
+      <aside className={`sidebar${navOpen ? ' sidebar-open' : ''}`} aria-label="Main navigation">
         <Link to={user?.role === 'Teacher' ? '/teacher' : '/student'} className="sidebar-brand">
           <Logo />
         </Link>
@@ -97,6 +112,9 @@ export function AppLayout() {
       </aside>
       <div className="app-page">
         <header className="topbar">
+          <button type="button" className="nav-toggle" aria-expanded={navOpen} aria-label={navOpen ? 'Close navigation' : 'Open navigation'} onClick={() => setNavOpen((v) => !v)}>
+            <span aria-hidden="true">{navOpen ? '×' : '☰'}</span>
+          </button>
           <span className="topbar-title">{pageTitle}</span>
           {user && (
             <div className="topbar-user">
@@ -108,7 +126,7 @@ export function AppLayout() {
             </div>
           )}
         </header>
-        <main className="container app-content" id="main-content">
+        <main className="container app-content" id="main-content" tabIndex={-1}>
           <Outlet />
         </main>
       </div>
@@ -179,9 +197,48 @@ export function Modal({
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div className="state-box" role="status">
-      <span className="spinner" aria-hidden="true" />
-      <p>{label}</p>
+    <div className="skeleton-wrap" role="status" aria-label={label}>
+      <span className="sr-only">{label}</span>
+      <div className="skeleton skeleton-title" aria-hidden="true" />
+      <div className="skeleton-grid" aria-hidden="true">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="skeleton-card">
+            <div className="skeleton skeleton-cover" />
+            <div className="skeleton skeleton-line skeleton-line-short" />
+            <div className="skeleton skeleton-line" />
+            <div className="skeleton skeleton-line skeleton-line-mid" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export interface ToastItem { id: number; message: string; kind: 'success' | 'error' }
+export function showToast(message: string, kind: 'success' | 'error' = 'success') {
+  window.dispatchEvent(new CustomEvent('learnspace-toast', { detail: { message, kind } }));
+}
+export function ToastViewport() {
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  useEffect(() => {
+    const onToast = (e: Event) => {
+      const detail = (e as CustomEvent<{ message: string; kind: 'success' | 'error' }>).detail;
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev.slice(-2), { id, message: detail.message, kind: detail.kind }]);
+      window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4500);
+    };
+    window.addEventListener('learnspace-toast', onToast);
+    return () => window.removeEventListener('learnspace-toast', onToast);
+  }, []);
+  return (
+    <div className="toast-viewport" aria-live="polite">
+      {toasts.map((toast) => (
+        <div key={toast.id} className={`toast toast-${toast.kind}`} role="status">
+          <span aria-hidden="true">{toast.kind === 'success' ? '✓' : '!'}</span>
+          <span>{toast.message}</span>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}>×</button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -209,7 +266,7 @@ export function Empty({ title, children, icon = '✦' }: { title: string; childr
   );
 }
 
-export function Notice({ error, notice }: { error?: string | null; notice?: string | null }) {
+export function Notice({ error }: { error?: string | null; notice?: string | null }) {
   return (
     <>
       {error && (
@@ -217,11 +274,7 @@ export function Notice({ error, notice }: { error?: string | null; notice?: stri
           <span aria-hidden="true">!</span> {error}
         </p>
       )}
-      {notice && (
-        <p className="alert alert-success" role="status">
-          <span aria-hidden="true">✓</span> {notice}
-        </p>
-      )}
+      {/* Success feedback is shown as a toast (see useAction); errors stay inline next to the form. */}
     </>
   );
 }
@@ -485,6 +538,11 @@ export function SearchFilters({
           </select>
         </Field>
       )}
+      {(search || subjectId || levelId) && (
+        <button type="button" className="btn btn-outline clear-filters" onClick={() => { onSearch(''); onSubject?.(''); onLevel?.(''); }}>
+          Clear filters
+        </button>
+      )}
       {levels && onLevel && (
         <Field label="Level">
           <select value={levelId ?? ''} onChange={(e) => onLevel(e.target.value)}>
@@ -621,6 +679,11 @@ export function ListControls({
           {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </Field>
+      {(search || status) && (
+        <button type="button" className="btn btn-outline clear-filters" onClick={() => { onSearch(''); onStatus(''); }}>
+          Clear filters
+        </button>
+      )}
       <Field label="Sort by">
         <select value={sort} onChange={(e) => onSort(e.target.value)}>
           <option value="newest">Newest first</option>

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { API_BASE, downloadFile, fetchObjectUrl, get, post, put, query, resolveUrl, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
-import { CourseCard, Empty, ErrorBox, Field, KpiCard, Loading, Modal, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag, WeekView } from '../components';
+import { CourseCard, Empty, ErrorBox, Field, KpiCard, Loading, Modal, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag, WeekView, showToast } from '../components';
 import { AssignmentAttachments } from '../AssignmentAttachments';
 import { useAction, useAsync } from '../hooks';
 import {
@@ -218,10 +218,19 @@ export function StudentDashboard() {
 
 export function ExplorePage() {
   const catalog = useCatalog();
-  const [search, setSearch] = useState('');
-  const [subjectId, setSubjectId] = useState('');
-  const [levelId, setLevelId] = useState('');
-  const [debounced, setDebounced] = useState('');
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const subjectId = params.get('subject') ?? '';
+  const levelId = params.get('level') ?? '';
+  const setFilter = (key: string) => (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const setSearch = setFilter('q');
+  const setSubjectId = setFilter('subject');
+  const setLevelId = setFilter('level');
+  const [debounced, setDebounced] = useState(search);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 300);
@@ -255,13 +264,16 @@ export function ExplorePage() {
       ) : courses.error ? (
         <ErrorBox message={courses.error} onRetry={courses.reload} />
       ) : asArray(courses.data).length ? (
+        <>
+        <p className="muted result-count" aria-live="polite">{plural(asArray(courses.data).length, 'course')} found</p>
         <div className="grid">
           {asArray(courses.data).map((course) => (
             <CourseCard key={course.id} course={course} />
           ))}
         </div>
+        </>
       ) : (
-        <Empty title="No courses match these filters" />
+        <Empty title="No courses match these filters"><p className="muted">Try a shorter search, or clear the filters above.</p></Empty>
       )}
     </>
   );
@@ -282,9 +294,17 @@ function TeacherAvatar({ teacher, size = 'avatar' }: { teacher: Dto; size?: stri
 
 export function TeachersPage() {
   const catalog = useCatalog();
-  const [search, setSearch] = useState('');
-  const [subjectId, setSubjectId] = useState('');
-  const [debounced, setDebounced] = useState('');
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const subjectId = params.get('subject') ?? '';
+  const setFilter = (key: string) => (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const setSearch = setFilter('q');
+  const setSubjectId = setFilter('subject');
+  const [debounced, setDebounced] = useState(search);
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 300);
     return () => clearTimeout(t);
@@ -323,7 +343,7 @@ export function TeachersPage() {
           ))}
         </div>
       ) : (
-        <Empty title="No teachers match these filters" />
+        <Empty title="No teachers match these filters"><p className="muted">Try a shorter search, or clear the filters above.</p></Empty>
       )}
     </>
   );
@@ -732,6 +752,9 @@ export function LecturePage() {
   const [completed, setCompleted] = useState(false);
   const [transcript, setTranscript] = useState<Dto | null>(null);
   const [activeSegment, setActiveSegment] = useState(-1);
+  const [transcriptQuery, setTranscriptQuery] = useState('');
+  const [transcriptTick, setTranscriptTick] = useState(0);
+  const [speed, setSpeed] = useState(1);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const segmentRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -783,7 +806,7 @@ export function LecturePage() {
     };
     if (lecture) void load();
     return () => { cancelled = true; if (timer) window.clearTimeout(timer); };
-  }, [courseId, lectureId, lecture?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [courseId, lectureId, lecture?.id, transcriptTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (detail.loading) return <Loading label="Loading lecture…" />;
   if (detail.error) return <ErrorBox message={detail.error} onRetry={detail.reload} />;
@@ -862,6 +885,17 @@ export function LecturePage() {
               <p className="muted">No main video has been attached to this lecture yet.</p>
             )}
           </div>
+          {videoUrl && (
+            <div className="speed-row" aria-label="Playback speed">
+              <span className="muted small">Speed</span>
+              {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                <button key={rate} type="button" className={`speed-chip${speed === rate ? ' active' : ''}`} aria-pressed={speed === rate}
+                  onClick={() => { setSpeed(rate); if (videoRef.current) videoRef.current.playbackRate = rate; }}>
+                  {rate}×
+                </button>
+              ))}
+            </div>
+          )}
           {user?.role === 'Student' && (
             <button
               type="button"
@@ -965,15 +999,31 @@ export function LecturePage() {
                 onClick={() => void action.run(async () => {
                   await post(`/courses/${courseId}/lectures/${lectureId}/transcription/retry`, {});
                   setTranscript({ ...transcript, status: 'Uploaded', error: null });
-                  window.setTimeout(() => window.location.reload(), 6000);
+                  setTranscriptTick((t) => t + 1);
                 }, 'Transcription queued again.')}>
                 Retry transcription
               </button>
             )}
           </>
         ) : (
+          <>
+          <div className="transcript-tools">
+            <label className="field transcript-search">
+              <span>Search transcript</span>
+              <input type="search" value={transcriptQuery} onChange={(e) => setTranscriptQuery(e.target.value)} placeholder="اكتب كلمة من المحاضرة…" />
+            </label>
+            <button type="button" className="btn btn-outline btn-small" onClick={() => {
+              const text = asArray(transcript.segments).map((seg) => `[${formatTimestamp(Number(seg.start))}] ${seg.text}`).join('\n');
+              void navigator.clipboard?.writeText(text).then(() => showToast('Transcript copied.'));
+            }}>Copy transcript</button>
+          </div>
+          {transcriptQuery.trim() && (
+            <p className="muted small" aria-live="polite">
+              {plural(asArray(transcript.segments).filter((seg) => String(seg.text ?? '').includes(transcriptQuery.trim())).length, 'matching line')}
+            </p>
+          )}
           <div className="transcript-panel">
-            {asArray(transcript.segments).map((seg, i) => (
+            {asArray(transcript.segments).map((seg, i) => ({ seg, i })).filter(({ seg }) => !transcriptQuery.trim() || String(seg.text ?? '').includes(transcriptQuery.trim())).map(({ seg, i }) => (
               <button key={seg.index ?? i} type="button"
                 ref={(el) => { segmentRefs.current[i] = el; }}
                 className={`transcript-line${i === activeSegment ? ' active' : ''}`}
@@ -987,7 +1037,11 @@ export function LecturePage() {
                 <span className="transcript-text" dir="rtl" lang="ar">{seg.text}</span>
               </button>
             ))}
+            {transcriptQuery.trim() && !asArray(transcript.segments).some((seg) => String(seg.text ?? '').includes(transcriptQuery.trim())) && (
+              <p className="muted">No transcript line contains “{transcriptQuery.trim()}”.</p>
+            )}
           </div>
+          </>
         )}
       </section>
 
@@ -1080,6 +1134,17 @@ export function QuizPage() {
   const [answers, setAnswers] = useState<Record<string, { selectedOptionId?: string; textAnswer?: string }>>({});
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
+  const draftKey = attempt?.id ? `learnspace-quiz-draft-${attempt.id}` : null;
+  useEffect(() => {
+    if (!draftKey || !attempt || attempt.status !== 'InProgress') return;
+    try { localStorage.setItem(draftKey, JSON.stringify(answers)); } catch { /* storage unavailable */ }
+  }, [answers, draftKey, attempt]);
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'InProgress') return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [attempt]);
 
   const quizState = useAsync(async () => get<Dto>(`/quizzes/${id}`), [id]);
   const quiz = quizState.data;
@@ -1094,6 +1159,10 @@ export function QuizPage() {
         for (const answer of asArray(loaded.answers)) {
           if (answer.id) restored[answer.id] = { selectedOptionId: answer.selectedOptionId ?? undefined, textAnswer: answer.textAnswer ?? undefined };
         }
+        try {
+          const draft = localStorage.getItem(`learnspace-quiz-draft-${loaded.id}`);
+          if (draft && loaded.status === 'InProgress') Object.assign(restored, JSON.parse(draft));
+        } catch { /* ignore corrupt draft */ }
         setAnswers(restored);
       })
       .catch(() => undefined);
@@ -1156,6 +1225,7 @@ export function QuizPage() {
       }));
       const result = await post<Dto>(`/attempts/${attempt.id}/submit`, { answers: payload });
       setAttempt(result);
+      try { localStorage.removeItem(`learnspace-quiz-draft-${attempt.id}`); } catch { /* ignore */ }
       setConfirmingSubmit(false);
       quizState.reload();
     }, 'Quiz submitted.');
@@ -1218,6 +1288,19 @@ export function QuizPage() {
               <div className="progress-bar" style={{ width: `${questions.length ? (answeredCount / questions.length) * 100 : 0}%` }} />
             </div>
             {unansweredCount > 0 && <p className="muted small">{plural(unansweredCount, 'question')} still unanswered.</p>}
+            <p className="muted small">Answers are saved on this device as you go — a closed tab will not lose them.</p>
+            <nav className="quiz-navigator" aria-label="Jump to question">
+              {questions.map((q, qi) => {
+                const done = Boolean(answers[q.id]?.selectedOptionId || answers[q.id]?.textAnswer?.trim());
+                return (
+                  <button key={q.id ?? qi} type="button" className={`quiz-nav-chip${done ? ' done' : ''}`}
+                    aria-label={`Question ${qi + 1}${done ? ', answered' : ', unanswered'}`}
+                    onClick={() => document.getElementById(`quiz-question-${qi}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                    {qi + 1}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
           {questions.length === 0 && (
@@ -1229,7 +1312,7 @@ export function QuizPage() {
             const isWritten = question.type === 'Written';
             const answered = Boolean(answers[answerId]?.selectedOptionId || answers[answerId]?.textAnswer?.trim());
             return (
-              <fieldset key={answerId ?? qi} className={`card question-card${answered ? ' question-answered' : ''}`}>
+              <fieldset key={answerId ?? qi} id={`quiz-question-${qi}`} className={`card question-card${answered ? ' question-answered' : ''}`}>
                 <legend>
                   Question {qi + 1} of {questions.length} · {isWritten ? 'Written' : 'Choose one'} · {question.points} points
                   {answered ? ' · Answered' : ''}

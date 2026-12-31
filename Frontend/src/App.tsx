@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { Role } from './api';
 import { AuthProvider, homePathFor, useAuth } from './auth';
-import { AppLayout, Loading } from './components';
+import { AppLayout, Loading, ToastViewport } from './components';
 import { LoginPage, ProfilePage, RegisterPage, TeacherProfileForm } from './pages/Auth';
 import {
   AssignmentPage,
@@ -50,6 +50,7 @@ const teacher = (element: ReactNode) => <RequireAuth role="Teacher">{element}</R
 export default function App() {
   return (
     <AuthProvider>
+      <ToastViewport />
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<RootRedirect />} />

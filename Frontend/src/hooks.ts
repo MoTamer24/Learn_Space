@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from './utils';
+import { showToast } from './components';
 
 export interface AsyncState<T> {
   data: T | null;
@@ -54,7 +55,7 @@ export function useAction() {
     setNotice(null);
     try {
       await fn();
-      if (successMessage) setNotice(successMessage);
+      if (successMessage) { setNotice(successMessage); showToast(successMessage); }
       return true;
     } catch (err) {
       setError(errorMessage(err));

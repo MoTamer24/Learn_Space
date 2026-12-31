@@ -28,6 +28,24 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
   );
 }
 
+function PasswordField({ label, value, onChange, autoComplete, hint, minLength }: {
+  label: string; value: string; onChange: (v: string) => void; autoComplete: string; hint?: string; minLength?: number;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field label={label} hint={hint}>
+      <span className="password-wrap">
+        <input type={visible ? 'text' : 'password'} required minLength={minLength} autoComplete={autoComplete}
+          value={value} onChange={(e) => onChange(e.target.value)} placeholder="Your password" />
+        <button type="button" className="password-toggle" aria-pressed={visible}
+          aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible((v) => !v)}>
+          {visible ? 'Hide' : 'Show'}
+        </button>
+      </span>
+    </Field>
+  );
+}
+
 export function LoginPage() {
   const { login, user } = useAuth();
   const navigate = useNavigate();
@@ -56,9 +74,7 @@ export function LoginPage() {
         <Field label="Email">
           <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
         </Field>
-        <Field label="Password">
-          <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" />
-        </Field>
+        <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" />
         <button type="submit" className="btn btn-block" disabled={action.busy}>
           {action.busy ? 'Signing in…' : 'Sign in'}
         </button>
@@ -108,9 +124,8 @@ export function RegisterPage() {
         <Field label="Email">
           <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
         </Field>
-        <Field label="Password" hint="At least 8 characters.">
-          <input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Choose a password" />
-        </Field>
+        <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" minLength={8}
+          hint={password.length === 0 ? 'At least 8 characters.' : password.length < 8 ? `${8 - password.length} more character${8 - password.length === 1 ? '' : 's'} needed.` : 'Length looks good.'} />
         <Field label="Phone (optional)">
           <input type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01xxxxxxxxx" />
         </Field>
