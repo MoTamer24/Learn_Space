@@ -173,3 +173,14 @@ AI transcription/summarization/RAG/citations, AI question pool and personalized 
 - AI quiz questions land as Draft in a pool (`QuizId=null`, Source=Ai, source
   timestamps); teacher approves/edits/rejects. Approved pool feeds Phase 4
   personalized quizzes. Chat history is stored per student+course for Phase 4.
+- Auto-pool (2026-12-31): indexing Ready triggers one automatic draft
+  generation (10 questions) per lecture, guarded by `Lecture.AutoPoolStatus`
+  so restarts/reindex never loop; interrupted generation is marked Failed,
+  not silently retried. AI suggests a topic per question (`SuggestedTopic`);
+  the teacher accepts (creates/links `CourseTopic`) or edits — topics are
+  suggested, not freely imposed. One-click assembly
+  (`POST .../assemble-quiz`) copies **Approved** pool questions only and
+  409s with counts when short; drafts never assemble silently.
+- Language follows content: quiz language = lecture transcript language,
+  chat answer language = question language (Arabic-script ratio detection in
+  both .NET and the AI service). No fixed Arabic output.

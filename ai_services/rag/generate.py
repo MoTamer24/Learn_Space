@@ -19,6 +19,7 @@ class Question(BaseModel):
     correct_index: int = Field(ge=0, le=3)
     explanation: str
     chunk: int = Field(description="رقم الجزء اللي السؤال مأخوذ منه")
+    topic: str = Field(default="", description="short suggested topic name for this question, in the lecture language")
 
 
 class Quiz(BaseModel):

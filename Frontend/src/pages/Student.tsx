@@ -739,6 +739,7 @@ export function LecturePage() {
   const [completed, setCompleted] = useState(false);
   const [transcript, setTranscript] = useState<Dto | null>(null);
   const [activeSegment, setActiveSegment] = useState(-1);
+  const [showAllTranscript, setShowAllTranscript] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const segmentRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -1017,24 +1018,45 @@ export function LecturePage() {
               </button>
             )}
           </>
-        ) : (
-          <div className="transcript-panel">
-            {asArray(transcript.segments).map((seg, i) => (
-              <button key={seg.index ?? i} type="button"
-                ref={(el) => { segmentRefs.current[i] = el; }}
-                className={`transcript-line${i === activeSegment ? ' active' : ''}`}
-                onClick={() => {
-                  if (videoRef.current) {
-                    videoRef.current.currentTime = Number(seg.start);
-                    void videoRef.current.play().catch(() => undefined);
-                  }
-                }}>
-                <span className="transcript-time">{formatTimestamp(Number(seg.start))}</span>
-                <span className="transcript-text" dir="rtl" lang="ar">{seg.text}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        ) : (() => {
+          const segs = asArray(transcript.segments);
+          // Karaoke window: a few lines around the one being spoken, moving
+          // automatically with playback. "Show all" reveals the full text.
+          const center = activeSegment >= 0 ? activeSegment : 0;
+          const from = showAllTranscript ? 0 : Math.max(0, Math.min(center - 2, Math.max(0, segs.length - 7)));
+          const visible = showAllTranscript ? segs : segs.slice(from, from + 7);
+          return (
+            <>
+              <div className={`transcript-panel${showAllTranscript ? '' : ' transcript-window'}`} aria-live="off">
+                {visible.map((seg, vi) => {
+                  const i = from + vi;
+                  return (
+                    <button key={seg.index ?? i} type="button"
+                      ref={(el) => { segmentRefs.current[i] = el; }}
+                      className={`transcript-line${i === activeSegment ? ' active' : ''}`}
+                      aria-current={i === activeSegment || undefined}
+                      onClick={() => {
+                        if (videoRef.current) {
+                          videoRef.current.currentTime = Number(seg.start);
+                          void videoRef.current.play().catch(() => undefined);
+                        }
+                      }}>
+                      <span className="transcript-time">{formatTimestamp(Number(seg.start))}</span>
+                      <span className="transcript-text" dir="auto">{seg.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {segs.length > 7 && (
+                <button type="button" className="btn btn-outline btn-small section-gap"
+                  aria-expanded={showAllTranscript}
+                  onClick={() => setShowAllTranscript((v) => !v)}>
+                  {showAllTranscript ? 'Show less — follow playback' : `Show all ${segs.length} lines`}
+                </button>
+              )}
+            </>
+          );
+        })()}
       </section>
 
       <nav className="lecture-pager" aria-label="Lecture navigation">

@@ -1029,7 +1029,16 @@ input:focus, select:focus, textarea:focus { border-color: #6366f1; outline-color
 .transcript-line:hover { background: var(--surface-hover); }
 .transcript-line.active { background: #e0e7ff; box-shadow: inset 3px 0 0 #6366f1; }
 .transcript-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 700; color: #4f46e5; font-size: .85rem; padding-top: 2px; }
-.transcript-text { flex: 1; text-align: right; unicode-bidi: plaintext; line-height: 1.9; }
+.transcript-text { flex: 1; text-align: start; unicode-bidi: plaintext; line-height: 1.9; }
+.transcript-window { max-height: none; overflow: visible; }
+.transcript-window .transcript-line:not(.active) { opacity: .55; }
+.transcript-window .transcript-line.active { opacity: 1; font-weight: 600; }
+.rag-progress { margin-top: 12px; }
+.rag-progress-track { height: 8px; border-radius: 999px; background: var(--surface-hover, #e5e7eb); overflow: hidden; }
+.rag-progress-bar { height: 100%; width: 40%; border-radius: 999px; background: #6366f1; animation: rag-progress-slide 1.4s ease-in-out infinite; }
+@keyframes rag-progress-slide { 0% { transform: translateX(-110%);} 100% { transform: translateX(280%);} }
+.rag-suggested-topic { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.rag-assemble-lectures { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
 
 /* ===== Phase 3 RAG: lecture chat, citations, indexing, question pool =====
    Calm slate/indigo + teal accents; rose only for danger/reject. */

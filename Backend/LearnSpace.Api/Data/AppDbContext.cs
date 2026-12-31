@@ -220,6 +220,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.Property(x => x.Prompt).HasMaxLength(5000);
             e.Property(x => x.Explanation).HasMaxLength(5000);
+            e.Property(x => x.SuggestedTopic).HasMaxLength(200);
             e.Property(x => x.Points).HasPrecision(10, 2);
             e.HasOne<Quiz>().WithMany().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);

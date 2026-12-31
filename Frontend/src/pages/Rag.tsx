@@ -237,6 +237,7 @@ interface DraftEditState {
   explanation: string;
   points: number;
   topicId: string;
+  suggestedTopic: string;
   options: { text: string; isCorrect: boolean }[];
 }
 
@@ -249,6 +250,7 @@ export function DraftQuestionCard({
   onApprove,
   onReject,
   onSave,
+  onAcceptTopic,
 }: {
   question: DraftQuestion;
   courseId: string;
@@ -258,6 +260,7 @@ export function DraftQuestionCard({
   onApprove?: (q: DraftQuestion) => void;
   onReject?: (q: DraftQuestion) => void;
   onSave?: (q: DraftQuestion, edit: DraftEditState) => Promise<boolean>;
+  onAcceptTopic?: (q: DraftQuestion) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState<DraftEditState | null>(null);
@@ -270,6 +273,7 @@ export function DraftQuestionCard({
       explanation: question.explanation ?? '',
       points: question.points,
       topicId: question.topicId ?? '',
+      suggestedTopic: question.suggestedTopic ?? '',
       options: options.map((o) => ({ text: o.text, isCorrect: o.isCorrect })),
     });
     setEditError(null);
@@ -354,6 +358,11 @@ export function DraftQuestionCard({
             <Field label="Points">
               <input type="number" min={0.5} step="0.5" value={edit.points} onChange={(e) => setEdit({ ...edit, points: Number(e.target.value) })} />
             </Field>
+            <Field label="Suggested topic (AI)" hint="Accept it from the card, or edit the name here.">
+              <input dir="auto" value={edit.suggestedTopic} disabled={Boolean(edit.topicId)}
+                onChange={(e) => setEdit({ ...edit, suggestedTopic: e.target.value })}
+                placeholder="No suggestion" />
+            </Field>
             {topics && topics.length > 0 && (
               <Field label="Topic">
                 <select value={edit.topicId} onChange={(e) => setEdit({ ...edit, topicId: e.target.value })}>
@@ -373,6 +382,18 @@ export function DraftQuestionCard({
       ) : (
         <>
           <h3 className="rag-message-text" dir="auto">{question.prompt}</h3>
+          {question.suggestedTopic && !question.topicId && (
+            <p className="rag-suggested-topic">
+              <span className="tag tag-blue">AI topic: <span dir="auto">{question.suggestedTopic}</span></span>
+              {onAcceptTopic && (
+                <button type="button" className="btn btn-outline btn-small" disabled={busy}
+                  onClick={() => onAcceptTopic(question)}>
+                  Accept topic
+                </button>
+              )}
+              <span className="muted small">or edit it via Edit.</span>
+            </p>
+          )}
           <ul className="answer-options">
             {options.map((option) => (
               <li key={option.id} className={option.isCorrect ? 'is-correct' : ''}>
@@ -468,6 +489,7 @@ export function QuestionPoolPage() {
         explanation: edit.explanation,
         points: edit.points,
         topicId: edit.topicId || null,
+        suggestedTopic: edit.suggestedTopic.trim() || null,
         options: edit.options,
       });
       state.reload();
@@ -499,6 +521,7 @@ export function QuestionPoolPage() {
         ))}
       </div>
       <Notice error={action.error} notice={action.notice} />
+      {state.data && <AssembleQuizPanel courseId={courseId!} lectures={state.data.lectures} />}
       {state.loading ? (
         <Loading label="Loading question pool…" />
       ) : state.error ? (
@@ -516,6 +539,7 @@ export function QuestionPoolPage() {
               onApprove={(q) => mutate(q, () => post(`/courses/${courseId}/question-pool/${q.id}/approve`, {}), 'Question approved.')}
               onReject={(q) => mutate(q, () => post(`/courses/${courseId}/question-pool/${q.id}/reject`, {}), 'Question rejected.')}
               onSave={saveEdit}
+              onAcceptTopic={(q) => mutate(q, () => post(`/courses/${courseId}/question-pool/${q.id}/accept-topic`, {}), 'Topic accepted and linked.')}
             />
           ))}
         </div>
@@ -528,6 +552,83 @@ export function QuestionPoolPage() {
         </Empty>
       )}
     </>
+  );
+}
+
+
+// One-click quiz assembly from approved pool questions.
+function AssembleQuizPanel({ courseId, lectures }: { courseId: string; lectures: Dto[] }) {
+  const action = useAction();
+  const [title, setTitle] = useState('');
+  const [count, setCount] = useState(10);
+  const [topic, setTopic] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [created, setCreated] = useState<{ quizId: string; questionCount: number } | null>(null);
+  const toggle = (id: string) =>
+    setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  return (
+    <section className="card card-body section-gap" aria-labelledby="assemble-heading">
+      <h2 id="assemble-heading">Create quiz with AI</h2>
+      <p className="muted">
+        Pick lectures (and optionally a topic) and the system assembles a draft quiz from
+        <strong> approved </strong> pool questions in one click. You can edit it afterwards.
+        If there are not enough approved questions, it tells you instead of using drafts.
+      </p>
+      <Notice error={action.error} notice={action.notice} />
+      <form
+        className="form-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setCreated(null);
+          void action.run(async () => {
+            const result = await post<{ quizId: string; questionCount: number }>(
+              `/courses/${courseId}/assemble-quiz`,
+              {
+                title: title.trim(),
+                lectureIds: picked,
+                count: Math.max(1, Math.min(50, Math.floor(count) || 1)),
+                ...(topic.trim() ? { topic: topic.trim() } : {}),
+              },
+            );
+            setCreated(result);
+          }, 'Quiz assembled as a draft — open it to review and publish.');
+        }}
+      >
+        <div className="form-grid">
+          <Field label="Quiz title">
+            <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Week 3 check" />
+          </Field>
+          <Field label="Questions" hint="Approved questions needed.">
+            <input type="number" min={1} max={50} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+          </Field>
+          <Field label="Topic (optional)" hint="Matches accepted or AI-suggested topics.">
+            <input dir="auto" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Newton's second law" />
+          </Field>
+        </div>
+        <div className="stack">
+          <span className="field-label">Lectures</span>
+          <div className="rag-assemble-lectures">
+            {lectures.length ? lectures.map((lecture) => (
+              <label key={lecture.id} className="check">
+                <input type="checkbox" checked={picked.includes(String(lecture.id))}
+                  onChange={() => toggle(String(lecture.id))} />
+                <span dir="auto">{lecture.title}</span>
+              </label>
+            )) : <span className="muted small">No lectures in this course yet.</span>}
+          </div>
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="btn" disabled={action.busy || !title.trim() || picked.length === 0}>
+            {action.busy ? 'Assembling…' : 'Create quiz with AI'}
+          </button>
+          {created && (
+            <Link className="btn btn-outline" to={`/teacher/quizzes/${created.quizId}/edit`}>
+              Open assembled quiz ({created.questionCount} questions)
+            </Link>
+          )}
+        </div>
+      </form>
+    </section>
   );
 }
 
@@ -555,6 +656,9 @@ export function LectureAiPanel({
           error: initialError ?? null,
           chunkCount: 0,
           readyChunkCount: 0,
+          autoPoolStatus: 'None',
+          autoPoolError: null,
+          poolQuestionCount: 0,
         }
       : null,
   );
@@ -562,6 +666,8 @@ export function LectureAiPanel({
   const [count, setCount] = useState(5);
   const [topic, setTopic] = useState('');
   const [generated, setGenerated] = useState<DraftQuestion[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
 
   const refresh = async () => {
     try {
@@ -583,7 +689,16 @@ export function LectureAiPanel({
   // Poll while indexing is in flight (initial load or after a manual
   // reindex). Each refresh replaces the state object, which re-arms this.
   useEffect(() => {
-    if (!indexing || (indexing.status !== 'Pending' && indexing.status !== 'Indexing')) return;
+    if (!generating) return;
+    setElapsed(0);
+    const started = Date.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => window.clearInterval(timer);
+  }, [generating]);
+
+  useEffect(() => {
+    if (!indexing || (indexing.status !== 'Pending' && indexing.status !== 'Indexing'
+        && indexing.autoPoolStatus !== 'Generating')) return;
     const timer = window.setTimeout(() => void refresh(), 4000);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -645,18 +760,33 @@ export function LectureAiPanel({
       {status === 'None' && (
         <p className="muted small">Indexing starts automatically once the lecture has a transcript.</p>
       )}
+      {ready && indexing && (
+        <p className="muted small" role="status">
+          {indexing.autoPoolStatus === 'Generating'
+            ? 'AI is drafting questions for the pool automatically…'
+            : indexing.autoPoolStatus === 'Ready'
+              ? `Question pool: ${plural(indexing.poolQuestionCount, 'AI question')} drafted automatically — review and approve them in the pool.`
+              : indexing.autoPoolStatus === 'Failed'
+                ? `Automatic question drafting failed${indexing.autoPoolError ? `: ${indexing.autoPoolError}` : '.'} You can generate manually below.`
+                : 'Questions will be drafted automatically once indexing finishes.'}
+        </p>
+      )}
 
       <form
         className="inline-form rag-generate-form"
         onSubmit={(e) => {
           e.preventDefault();
+          if (generating) return;
+          setGenerating(true);
           void action.run(async () => {
             const drafts = await post<DraftQuestion[]>(`/courses/${courseId}/lectures/${lectureId}/generate-quiz`, {
               count: Math.max(1, Math.min(20, Math.floor(count) || 1)),
               ...(topic.trim() ? { topic: topic.trim() } : {}),
             });
             setGenerated(Array.isArray(drafts) ? drafts : []);
-          }, 'Draft questions generated — review them below or in the question pool.');
+            void refresh();
+          }, 'Draft questions generated — review them below or in the question pool.')
+            .finally(() => setGenerating(false));
         }}
       >
         <Field label="Questions" hint="1–20 draft questions.">
@@ -665,10 +795,21 @@ export function LectureAiPanel({
         <Field label="Topic focus (optional)" hint="Leave empty to cover the whole lecture.">
           <input dir="auto" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Newton's second law" />
         </Field>
-        <button type="submit" className="btn" disabled={action.busy || !ready}>
-          {action.busy ? 'Generating…' : 'Generate quiz with AI'}
+        <button type="submit" className="btn" disabled={generating || action.busy || !ready}>
+          {generating ? `Generating… ${elapsed}s` : 'Generate more with AI'}
         </button>
       </form>
+      {generating && (
+        <div className="rag-progress" role="status" aria-label="Generating questions">
+          <div className="rag-progress-track"><div className="rag-progress-bar" /></div>
+          <p className="muted small">
+            {elapsed < 10 ? 'Reading the lecture chunks…'
+              : elapsed < 30 ? 'Writing questions and options…'
+              : 'Still working — free-tier models can be slow, and retries add waiting time.'}
+            {' '}Elapsed {elapsed}s; this usually takes about 20–60 seconds.
+          </p>
+        </div>
+      )}
       {!ready && status && (
         <p className="muted small">Quiz generation unlocks once indexing is Ready.</p>
       )}

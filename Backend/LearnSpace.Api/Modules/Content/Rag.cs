@@ -5,6 +5,7 @@ using LearnSpace.Api.Common;
 using LearnSpace.Api.Common.Errors;
 using LearnSpace.Api.Data;
 using LearnSpace.Api.Modules.Assessments;
+using LearnSpace.Api.Modules.Catalog;
 using LearnSpace.Api.Modules.Enrollments;
 using LearnSpace.Api.Modules.Identity;
 using Microsoft.AspNetCore.Authorization;
@@ -27,7 +28,8 @@ public static class RagConstants
 // DTOs
 // ---------------------------------------------------------------------------
 public record IndexingStatusDto(Guid LectureId, LectureIndexingStatus Status, string? Error,
-    int ChunkCount, int ReadyChunkCount);
+    int ChunkCount, int ReadyChunkCount,
+    LectureAutoPoolStatus AutoPoolStatus, string? AutoPoolError, int PoolQuestionCount);
 
 public record RagChatRequest([param: Required, StringLength(2000)] string Question);
 public record RagCitationDto(Guid ChunkId, Guid LectureId, string LectureTitle,
@@ -42,6 +44,7 @@ public record GenerateQuizRequest(
     [param: StringLength(200)] string? Topic = null);
 
 public record DraftQuestionDto(Guid Id, Guid? CourseId, Guid? LectureId, Guid? TopicId,
+    string? SuggestedTopic,
     string Prompt, string Explanation, decimal Points, QuestionSource Source,
     QuestionStatus Status, double? SourceStartSeconds, double? SourceEndSeconds,
     List<DraftOptionDto> Options, DateTime CreatedAt);
@@ -51,7 +54,8 @@ public record UpdateDraftQuestionRequest(
     [param: StringLength(5000)] string? Explanation,
     [param: Range(0.5, 100)] decimal Points,
     Guid? TopicId,
-    List<DraftOptionRequest> Options);
+    List<DraftOptionRequest> Options,
+    [param: StringLength(200)] string? SuggestedTopic = null);
 public record DraftOptionRequest([param: Required, StringLength(2000)] string Text, bool IsCorrect);
 
 // ---------------------------------------------------------------------------
@@ -63,7 +67,15 @@ public record AiChunkResponse(List<AiChunk> Chunks);
 public record AiEmbedResponse(List<List<float>> Embeddings, string Model, int Dimension);
 public record AiChatResponse(string Answer, List<int> Citations);
 public record AiQuizQuestion(string Question, List<string> Options, int CorrectIndex,
-    string Explanation, int ChunkIndex, double Start, double End);
+    string Explanation, int ChunkIndex, double Start, double End, string? Topic = null);
+
+public record AssembleQuizRequest(
+    [param: Required, StringLength(200)] string Title,
+    List<Guid> LectureIds,
+    [param: Range(1, 50)] int Count = 10,
+    [param: StringLength(200)] string? Topic = null,
+    [param: Range(1, 600)] int DurationMinutes = 30);
+public record AssembleQuizResultDto(Guid QuizId, string Title, int QuestionCount);
 public record AiQuizResponse(List<AiQuizQuestion> Questions);
 
 public class AiClient(IHttpClientFactory httpFactory, IConfiguration config)
@@ -114,6 +126,19 @@ public class AiClient(IHttpClientFactory httpFactory, IConfiguration config)
 // ---------------------------------------------------------------------------
 public class RagService(AppDbContext db, EnrollmentService access, AiClient ai)
 {
+    /// Draft questions auto-generated into the pool once a lecture is indexed.
+    public const int AutoPoolQuestionCount = 10;
+
+    /// "ar" when Arabic script is a real share of the text, else "en".
+    /// English terms inside Arabic speech stay a minority.
+    internal static string DetectLanguage(string text)
+    {
+        var letters = text.Where(char.IsLetter).ToList();
+        if (letters.Count == 0) return "ar";
+        var arabic = letters.Count(c => c is >= '\u0600' and <= '\u06FF');
+        return (double)arabic / letters.Count >= 0.25 ? "ar" : "en";
+    }
+
     public async Task<IndexingStatusDto> IndexingStatusAsync(Guid userId, Guid courseId, Guid lectureId, CancellationToken ct = default)
     {
         await access.RequireCanViewAsync(userId, courseId, ct);
@@ -121,7 +146,10 @@ public class RagService(AppDbContext db, EnrollmentService access, AiClient ai)
         var total = await db.TranscriptChunks.CountAsync(c => c.LectureId == lectureId, ct);
         var ready = await db.TranscriptChunks.CountAsync(
             c => c.LectureId == lectureId && c.EmbeddingStatus == ChunkEmbeddingStatus.Ready, ct);
-        return new IndexingStatusDto(lecture.Id, lecture.IndexingStatus, lecture.IndexingError, total, ready);
+        var poolCount = await db.QuizQuestions.CountAsync(
+            q => q.LectureId == lectureId && q.QuizId == null && q.Source == QuestionSource.Ai, ct);
+        return new IndexingStatusDto(lecture.Id, lecture.IndexingStatus, lecture.IndexingError,
+            total, ready, lecture.AutoPoolStatus, lecture.AutoPoolError, poolCount);
     }
 
     /// Teacher-triggered (re)index: rebuild chunks from stored segments.
@@ -206,7 +234,7 @@ public class RagService(AppDbContext db, EnrollmentService access, AiClient ai)
             lectureTitle = lectureTitles.GetValueOrDefault(h.LectureId, ""),
         }).ToList();
         var reply = await ai.PostAsync<AiChatResponse>("/chat",
-            new { question, chunks = payloadChunks }, ct);
+            new { question, chunks = payloadChunks, language = DetectLanguage(question) }, ct);
 
         var citations = (reply.Citations ?? [])
             .Where(i => i >= 0 && i < hits.Count).Distinct()
@@ -275,36 +303,55 @@ public class RagService(AppDbContext db, EnrollmentService access, AiClient ai)
         Guid teacherId, Guid courseId, Guid lectureId, GenerateQuizRequest request, CancellationToken ct = default)
     {
         await access.RequireOwnerAsync(teacherId, courseId, ct);
-        await RequireLectureAsync(courseId, lectureId, ct);
+        var lecture = await RequireLectureAsync(courseId, lectureId, ct);
         if (request.TopicId is not null &&
             !await db.CourseTopics.AnyAsync(t => t.Id == request.TopicId && t.CourseId == courseId, ct))
             throw AppException.BadRequest("Topic does not belong to this course.");
+        var created = await GenerateDraftsAsync(lecture, request.Count, request.Topic, request.TopicId, ct);
+        return await DraftDtosAsync(created.Select(q => q.Id).ToList(), ct);
+    }
+
+    /// Shared by manual generation and the automatic pool worker. Quiz
+    /// language follows the lecture transcript, not a fixed default.
+    internal async Task<List<QuizQuestion>> GenerateDraftsAsync(
+        Lecture lecture, int count, string? topic, Guid? topicId, CancellationToken ct)
+    {
         var chunks = await db.TranscriptChunks.AsNoTracking()
-            .Where(c => c.LectureId == lectureId).OrderBy(c => c.Index).ToListAsync(ct);
+            .Where(c => c.LectureId == lecture.Id).OrderBy(c => c.Index).ToListAsync(ct);
         if (chunks.Count == 0)
             throw AppException.Conflict("Lecture is not indexed yet; transcribe and index it first.");
-
+        var language = DetectLanguage(string.Join(" ", chunks.Select(c => c.Text)));
         var result = await ai.PostAsync<AiQuizResponse>("/quiz", new
         {
             chunks = chunks.Select(c => new
             {
                 index = c.Index, start = c.StartSeconds, end = c.EndSeconds, text = c.Text,
             }).ToList(),
-            count = request.Count,
-            topic = request.Topic,
+            count,
+            topic,
+            language,
         }, ct);
         if (result.Questions.Count == 0)
             throw AppException.BadRequest("The AI returned no valid questions. Try again.");
 
+        var courseTopics = await db.CourseTopics.AsNoTracking()
+            .Where(t => t.CourseId == lecture.CourseId).ToListAsync(ct);
         var created = new List<QuizQuestion>();
         foreach (var q in result.Questions)
         {
+            var suggested = string.IsNullOrWhiteSpace(q.Topic) ? null : q.Topic.Trim();
+            // Link straight to an existing course topic when the AI suggestion
+            // matches one; otherwise keep it as a suggestion for the teacher.
+            var matched = topicId ?? courseTopics
+                .FirstOrDefault(t => suggested is not null &&
+                    string.Equals(t.Name, suggested, StringComparison.OrdinalIgnoreCase))?.Id;
             var question = new QuizQuestion
             {
                 QuizId = null,
-                CourseId = courseId,
-                LectureId = lectureId,
-                TopicId = request.TopicId,
+                CourseId = lecture.CourseId,
+                LectureId = lecture.Id,
+                TopicId = matched,
+                SuggestedTopic = matched is null ? suggested : null,
                 Type = QuestionType.MultipleChoice,
                 Prompt = q.Question.Trim(),
                 Explanation = q.Explanation?.Trim() ?? "",
@@ -326,7 +373,118 @@ public class RagService(AppDbContext db, EnrollmentService access, AiClient ai)
             created.Add(question);
         }
         await db.SaveChangesAsync(ct);
-        return await DraftDtosAsync(created.Select(q => q.Id).ToList(), ct);
+        return created;
+    }
+
+    /// One-click quiz assembly from APPROVED pool questions only. Drafts are
+    /// never silently used: if there are not enough approved questions the
+    /// teacher is told exactly how many are available vs requested.
+    public async Task<AssembleQuizResultDto> AssembleQuizAsync(
+        Guid teacherId, Guid courseId, AssembleQuizRequest request, CancellationToken ct = default)
+    {
+        await access.RequireOwnerAsync(teacherId, courseId, ct);
+        var title = Input.Required(request.Title, "Title", 200);
+        var lectureIds = (request.LectureIds ?? []).Distinct().ToList();
+        if (lectureIds.Count == 0)
+            throw AppException.BadRequest("Pick at least one lecture.");
+        var validLectures = await db.Lectures.AsNoTracking()
+            .Where(l => l.CourseId == courseId && lectureIds.Contains(l.Id))
+            .Select(l => l.Id).ToListAsync(ct);
+        if (validLectures.Count != lectureIds.Count)
+            throw AppException.BadRequest("A picked lecture does not belong to this course.");
+
+        var pool = await db.QuizQuestions.AsNoTracking()
+            .Where(q => q.CourseId == courseId && q.QuizId == null &&
+                        q.Status == QuestionStatus.Approved &&
+                        q.LectureId != null && lectureIds.Contains(q.LectureId.Value))
+            .ToListAsync(ct);
+        if (!string.IsNullOrWhiteSpace(request.Topic))
+        {
+            var needle = request.Topic.Trim();
+            var topicNames = await db.CourseTopics.AsNoTracking()
+                .Where(t => t.CourseId == courseId)
+                .ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+            pool = pool.Where(q =>
+                (q.SuggestedTopic?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (q.TopicId is not null && topicNames.TryGetValue(q.TopicId.Value, out var name) &&
+                 name.Contains(needle, StringComparison.OrdinalIgnoreCase))).ToList();
+        }
+        var picked = pool
+            .OrderBy(q => lectureIds.IndexOf(q.LectureId!.Value))
+            .ThenBy(q => q.SourceStartSeconds ?? 0)
+            .Take(request.Count).ToList();
+        if (picked.Count < request.Count)
+            throw AppException.Conflict(
+                $"Only {picked.Count} approved question(s) match this selection, but {request.Count} were requested. " +
+                "Approve more drafts in the question pool, widen the lectures/topic, or lower the count.");
+
+        var quiz = new Quiz
+        {
+            CourseId = courseId,
+            LectureId = lectureIds.Count == 1 ? lectureIds[0] : null,
+            Title = title,
+            Instructions = "",
+            Status = AssessmentStatus.Draft,
+            DurationMinutes = request.DurationMinutes,
+        };
+        db.Quizzes.Add(quiz);
+        var options = await db.QuizOptions.AsNoTracking()
+            .Where(o => picked.Select(q => q.Id).Contains(o.QuestionId))
+            .OrderBy(o => o.SortOrder).ToListAsync(ct);
+        for (var i = 0; i < picked.Count; i++)
+        {
+            var src = picked[i];
+            var copy = new QuizQuestion
+            {
+                QuizId = quiz.Id,
+                CourseId = courseId,
+                LectureId = src.LectureId,
+                TopicId = src.TopicId,
+                SuggestedTopic = src.SuggestedTopic,
+                Type = src.Type,
+                Prompt = src.Prompt,
+                Explanation = src.Explanation,
+                Points = src.Points,
+                SortOrder = i,
+                Source = src.Source,
+                Status = QuestionStatus.Approved,
+                SourceStartSeconds = src.SourceStartSeconds,
+                SourceEndSeconds = src.SourceEndSeconds,
+            };
+            db.QuizQuestions.Add(copy);
+            foreach (var o in options.Where(o => o.QuestionId == src.Id))
+                db.QuizOptions.Add(new QuizOption
+                {
+                    QuestionId = copy.Id, Text = o.Text,
+                    IsCorrect = o.IsCorrect, SortOrder = o.SortOrder,
+                });
+        }
+        await db.SaveChangesAsync(ct);
+        return new AssembleQuizResultDto(quiz.Id, quiz.Title, picked.Count);
+    }
+
+    /// Accept the AI-suggested topic: create (or reuse) the course topic and
+    /// link the question to it, clearing the suggestion.
+    public async Task<DraftQuestionDto> AcceptSuggestedTopicAsync(
+        Guid teacherId, Guid courseId, Guid questionId, CancellationToken ct = default)
+    {
+        await access.RequireOwnerAsync(teacherId, courseId, ct);
+        var question = await RequirePoolQuestionAsync(courseId, questionId, ct);
+        if (string.IsNullOrWhiteSpace(question.SuggestedTopic))
+            throw AppException.BadRequest("This question has no suggested topic to accept.");
+        var name = question.SuggestedTopic.Trim();
+        var topic = await db.CourseTopics.FirstOrDefaultAsync(
+            t => t.CourseId == courseId && t.Name == name, ct);
+        if (topic is null)
+        {
+            topic = new CourseTopic { CourseId = courseId, Name = name, Description = "" };
+            db.CourseTopics.Add(topic);
+        }
+        question.TopicId = topic.Id;
+        question.SuggestedTopic = null;
+        question.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return (await DraftDtosAsync([question.Id], ct))[0];
     }
 
     public async Task<List<DraftQuestionDto>> ListPoolAsync(
@@ -368,6 +526,9 @@ public class RagService(AppDbContext db, EnrollmentService access, AiClient ai)
         question.Explanation = request.Explanation?.Trim() ?? "";
         question.Points = request.Points;
         question.TopicId = request.TopicId;
+        question.SuggestedTopic = request.TopicId is null &&
+            !string.IsNullOrWhiteSpace(request.SuggestedTopic)
+            ? request.SuggestedTopic.Trim() : null;
         var old = await db.QuizOptions.Where(o => o.QuestionId == question.Id).ToListAsync(ct);
         db.QuizOptions.RemoveRange(old);
         for (var i = 0; i < request.Options.Count; i++)
@@ -399,6 +560,7 @@ public class RagService(AppDbContext db, EnrollmentService access, AiClient ai)
                 new DraftOptionDto(o.Id, o.Text, o.IsCorrect, o.SortOrder)).ToList());
         return ids.Select(id => questions.Single(q => q.Id == id))
             .Select(q => new DraftQuestionDto(q.Id, q.CourseId, q.LectureId, q.TopicId,
+                q.SuggestedTopic,
                 q.Prompt, q.Explanation, q.Points, q.Source, q.Status,
                 q.SourceStartSeconds, q.SourceEndSeconds,
                 byQuestion.GetValueOrDefault(q.Id, []), q.CreatedAt)).ToList();
@@ -463,6 +625,55 @@ public class IndexingWorker(
                 await rag.RebuildChunksAsync(lecture, ct);
             }
         }
+        // Interrupted auto-generation: mark Failed (teacher can generate
+        // manually) instead of silently retrying on every restart.
+        var interrupted = await db.Lectures
+            .Where(l => l.AutoPoolStatus == LectureAutoPoolStatus.Generating).ToListAsync(ct);
+        foreach (var lecture in interrupted)
+        {
+            lecture.AutoPoolStatus = LectureAutoPoolStatus.Failed;
+            lecture.AutoPoolError = "Auto generation was interrupted by a restart; generate manually from the lecture page.";
+        }
+        if (interrupted.Count > 0) await db.SaveChangesAsync(ct);
+        // Lectures indexed before auto-pool existed: generate once now.
+        var needPool = await db.Lectures
+            .Where(l => l.IndexingStatus == LectureIndexingStatus.Ready &&
+                        l.AutoPoolStatus == LectureAutoPoolStatus.None)
+            .ToListAsync(ct);
+        foreach (var lecture in needPool)
+            await AutoGeneratePoolAsync(scope, lecture, ct);
+    }
+
+    /// Once per lecture, right after indexing first reaches Ready: draft
+    /// questions into the pool so the teacher only reviews/assembles.
+    /// Guarded by AutoPoolStatus so restarts/reindex never loop-generate.
+    private async Task AutoGeneratePoolAsync(IServiceScope scope, Lecture lecture, CancellationToken ct)
+    {
+        if (lecture.AutoPoolStatus != LectureAutoPoolStatus.None) return;
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rag = scope.ServiceProvider.GetRequiredService<RagService>();
+        lecture.AutoPoolStatus = LectureAutoPoolStatus.Generating;
+        lecture.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        try
+        {
+            var created = await rag.GenerateDraftsAsync(
+                lecture, RagService.AutoPoolQuestionCount, null, null, ct);
+            lecture.AutoPoolStatus = LectureAutoPoolStatus.Ready;
+            lecture.AutoPoolError = null;
+            logger.LogInformation(
+                "Auto-generated {Count} draft questions for lecture {LectureId}",
+                created.Count, lecture.Id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            lecture.AutoPoolStatus = LectureAutoPoolStatus.Failed;
+            lecture.AutoPoolError = RagService.Truncate(ex.Message);
+            logger.LogWarning("Auto question pool failed for lecture {LectureId}: {Error}",
+                lecture.Id, lecture.AutoPoolError);
+        }
+        lecture.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task<bool> ProcessOneLectureAsync(CancellationToken ct)
@@ -503,6 +714,10 @@ public class IndexingWorker(
             }
             lecture.IndexingStatus = LectureIndexingStatus.Ready;
             lecture.IndexingError = null;
+            lecture.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            await AutoGeneratePoolAsync(scope, lecture, ct);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -554,6 +769,15 @@ public class RagController(RagService rag) : ControllerBase
     [HttpPost("question-pool/{questionId:guid}/reject"), Authorize(Roles = AppRoles.Teacher)]
     public Task<DraftQuestionDto> Reject(Guid courseId, Guid questionId, CancellationToken ct)
         => rag.ReviewAsync(User.GetUserId(), courseId, questionId, QuestionStatus.Rejected, ct);
+
+    [HttpPost("question-pool/{questionId:guid}/accept-topic"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<DraftQuestionDto> AcceptTopic(Guid courseId, Guid questionId, CancellationToken ct)
+        => rag.AcceptSuggestedTopicAsync(User.GetUserId(), courseId, questionId, ct);
+
+    [HttpPost("assemble-quiz"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<AssembleQuizResultDto> AssembleQuiz(
+        Guid courseId, AssembleQuizRequest request, CancellationToken ct)
+        => rag.AssembleQuizAsync(User.GetUserId(), courseId, request, ct);
 
     [HttpPut("question-pool/{questionId:guid}"), Authorize(Roles = AppRoles.Teacher)]
     public Task<DraftQuestionDto> UpdateDraft(

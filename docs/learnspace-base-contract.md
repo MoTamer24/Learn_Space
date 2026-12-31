@@ -127,3 +127,24 @@ Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, dura
 - AI service gained `/chunk`, `/embed`, `/chat`, `/quiz`; providers switch by
   env (`TRANSCRIBE_PROVIDER`, `EMBED_PROVIDER`, `LLM_PROVIDER`), keys only in
   the ai container. `FAKE_AI=true` (or `FAKE_TRANSCRIBE=true`) = keyless fake mode.
+- Improvements (2026-12-31, Mohamed's list): indexing status also returns
+  `autoPoolStatus` (`None|Generating|Ready|Failed`), `autoPoolError`,
+  `poolQuestionCount`. When indexing first reaches Ready, 10 draft questions
+  are auto-generated into the pool once per lecture (guarded by
+  `AutoPoolStatus`; failures are stored, never loop-retried; manual
+  generation still available). Each AI question carries an AI-suggested
+  topic (`suggestedTopic`): auto-linked when it matches an existing course
+  topic, else shown for the teacher to accept
+  (`POST .../question-pool/{id}/accept-topic`, creates/links the topic) or
+  edit via the existing PUT (`suggestedTopic` field).
+- Quiz language follows the lecture transcript (Arabic-script detection);
+  chat answer language follows the student's question. English lecture →
+  English questions; Arabic lecture → Arabic with English terms. AI service
+  `/chat` and `/quiz` accept optional `language: "ar"|"en"`.
+- `POST /api/courses/{courseId}/assemble-quiz` (teacher)
+  `{title, lectureIds, count, topic?, durationMinutes}` → creates a Draft
+  quiz copied from **Approved** pool questions matching the lectures/topic.
+  409 with available-vs-requested counts when not enough are approved;
+  drafts are never silently used. Response `{quizId,title,questionCount}`.
+- Transcript UI is a karaoke window (lines around the spoken one, following
+  playback) with a Show all/less toggle; click-to-seek unchanged.

@@ -530,6 +530,10 @@ namespace LearnSpace.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("SuggestedTopic")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<Guid?>("TopicId")
                         .HasColumnType("uuid");
 
@@ -865,6 +869,12 @@ namespace LearnSpace.Api.Data.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("AutoPoolError")
+                        .HasColumnType("text");
+
+                    b.Property<int>("AutoPoolStatus")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("CourseId")
                         .HasColumnType("uuid");

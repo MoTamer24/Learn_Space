@@ -25,12 +25,17 @@ export type Dto = Record<string, any>;
 
 export type IndexingStatus = 'None' | 'Pending' | 'Indexing' | 'Ready' | 'Failed';
 
+export type AutoPoolStatus = 'None' | 'Generating' | 'Ready' | 'Failed';
+
 export interface LectureIndexing {
   lectureId: string;
   status: IndexingStatus;
   error: string | null;
   chunkCount: number;
   readyChunkCount: number;
+  autoPoolStatus: AutoPoolStatus;
+  autoPoolError: string | null;
+  poolQuestionCount: number;
 }
 
 export interface ChatCitation {
@@ -68,6 +73,7 @@ export interface DraftQuestion {
   courseId: string;
   lectureId: string | null;
   topicId: string | null;
+  suggestedTopic: string | null;
   prompt: string;
   explanation: string | null;
   points: number;

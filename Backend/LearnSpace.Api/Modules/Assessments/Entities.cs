@@ -33,6 +33,9 @@ public class QuizQuestion
     public double? SourceStartSeconds { get; set; }
     public double? SourceEndSeconds { get; set; }
     public Guid? TopicId { get; set; }
+    /// AI-suggested topic name for pool questions, shown to the teacher to
+    /// accept (creates/links a CourseTopic) or edit. Null once accepted.
+    public string? SuggestedTopic { get; set; }
     public QuestionType Type { get; set; }
     public string Prompt { get; set; } = "";
     public decimal Points { get; set; }
