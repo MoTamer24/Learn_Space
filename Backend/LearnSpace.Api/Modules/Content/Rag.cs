@@ -448,6 +448,21 @@ public class IndexingWorker(
         var stuck = await db.Lectures.Where(l => l.IndexingStatus == LectureIndexingStatus.Indexing).ToListAsync(ct);
         foreach (var lecture in stuck) lecture.IndexingStatus = LectureIndexingStatus.Pending;
         if (stuck.Count > 0) await db.SaveChangesAsync(ct);
+        // Backfill: lectures transcribed before Phase 3 have a transcript but
+        // were never chunked. Build their chunks once on startup.
+        var unindexed = await db.Lectures
+            .Where(l => l.VideoStatus == LectureVideoStatus.Transcribed &&
+                        l.IndexingStatus == LectureIndexingStatus.None)
+            .ToListAsync(ct);
+        if (unindexed.Count > 0)
+        {
+            var rag = scope.ServiceProvider.GetRequiredService<RagService>();
+            foreach (var lecture in unindexed)
+            {
+                logger.LogInformation("Backfilling search index for lecture {LectureId}", lecture.Id);
+                await rag.RebuildChunksAsync(lecture, ct);
+            }
+        }
     }
 
     private async Task<bool> ProcessOneLectureAsync(CancellationToken ct)
