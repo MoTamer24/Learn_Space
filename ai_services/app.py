@@ -279,7 +279,7 @@ def generate_questions(req: GenerateQuestionsRequest):
     instruction = (
         "You write multiple-choice exam questions for a teacher to review. "
         f"Write exactly {req.count} questions ONLY from the slide text and objectives below. "
-        "Each question: 4 options, exactly one correct, never use 'all of the above' or "
+        "Each question: exactly 4 options (the options array must have length 4, no more, no fewer), exactly one correct, never use 'all of the above' or "
         "'none of the above'. Include explanation, sourceReference quoting the slide part used, "
         "topic (choose from the given core topics when possible), subtopic (a specific sub-area), "
         "detailTag (short detail label), difficulty (Easy/Medium/Hard). "
@@ -301,7 +301,9 @@ def generate_questions(req: GenerateQuestionsRequest):
             text = (response.text or "").strip()
             text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
             data = json.loads(text)
-            questions = data.get("questions") or []
+            questions = [q for q in (data.get("questions") or [])
+                         if len(q.get("options") or []) == 4
+                         and sum(1 for o in q["options"] if o.get("isCorrect")) == 1]
             if questions:
                 return {"fake": False, "provider": "gemini", "model": TEXT_MODEL,
                         "questions": questions}

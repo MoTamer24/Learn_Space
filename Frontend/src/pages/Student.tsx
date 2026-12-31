@@ -1328,9 +1328,9 @@ export function QuizPage() {
                   {answered ? ' · Answered' : ''}
                 </legend>
                 {question.topicName && <p className="tag-row"><span className="tag">{question.topicName}</span></p>}
-                <p className="question-prompt">{question.prompt}</p>
+                <p className="question-prompt" dir="auto">{question.prompt}</p>
                 {isWritten ? (
-                  <textarea
+                  <textarea dir="auto"
                     rows={5}
                     aria-label={`Answer for question ${qi + 1}`}
                     placeholder="Write your answer…"
@@ -1342,7 +1342,7 @@ export function QuizPage() {
                   />
                 ) : (
                   asArray(question.options).map((option) => (
-                    <label key={option.id} className={`check option-row${answers[answerId]?.selectedOptionId === option.id ? ' option-selected' : ''}`}>
+                    <label key={option.id} dir="auto" className={`check option-row${answers[answerId]?.selectedOptionId === option.id ? ' option-selected' : ''}`}>
                       <input
                         type="radio"
                         name={`q-${answerId}`}

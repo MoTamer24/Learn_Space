@@ -1088,3 +1088,18 @@ input:focus, select:focus, textarea:focus { border-color: #6366f1; outline-color
 .option-selected, .option-row:hover { background: #eef2ff; border-color: #a5b4fc; }
 .field input:focus, .field select:focus, .field textarea:focus, .chat-compose textarea:focus { border-color: #6366f1; outline-color: rgba(99,102,241,.20); }
 .course-card:hover, .work-row:hover { border-color: #c7d2fe; }
+
+/* Quiz pool: breadcrumb, side panel, compact meta */
+.breadcrumb { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; font-weight: 600; color: var(--text-secondary); }
+.breadcrumb a { color: var(--primary, #4f46e5); text-decoration: none; }
+.breadcrumb a:hover { text-decoration: underline; }
+.small-text { font-size: .82rem; margin: 4px 0 8px; }
+.pool-actions { margin-bottom: 14px; }
+.side-panel-scrim { position: fixed; inset: 0; z-index: 190; border: 0; background: rgba(15, 23, 42, .45); cursor: pointer; }
+.side-panel { position: fixed; top: 0; right: 0; z-index: 200; width: min(440px, 92vw); height: 100dvh; overflow-y: auto; background: var(--surface); box-shadow: -18px 0 44px rgba(15, 23, 42, .28); padding: 22px; animation: side-panel-in 180ms ease; }
+.side-panel-close { float: right; }
+@keyframes side-panel-in { from { transform: translateX(24px); opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }
+.form-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .form-grid-2 { grid-template-columns: 1fr; } }
+.card [dir="auto"], .side-panel [dir="auto"] { text-align: start; }

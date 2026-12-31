@@ -1206,6 +1206,7 @@ const emptyQuestion = (): QuestionDraft => ({
     { text: '', isCorrect: true },
     { text: '', isCorrect: false },
     { text: '', isCorrect: false },
+    { text: '', isCorrect: false },
   ],
 });
 
@@ -1375,10 +1376,10 @@ export function QuizBuilderPage() {
               </Field>
             </div>
             <Field label="Question prompt">
-              <textarea rows={2} required value={question.prompt} onChange={(e) => updateQuestion(qi, { prompt: e.target.value })} />
+              <textarea dir="auto" rows={2} required value={question.prompt} onChange={(e) => updateQuestion(qi, { prompt: e.target.value })} />
             </Field>
             <div className="stack">
-                <span className="field-label">Options — select the correct one</span>
+                <span className="field-label">Options (exactly 4) — select the correct one</span>
                 {question.options.map((option, oi) => (
                   <div key={oi} className="option-editor-row">
                     <label className="check">
@@ -1398,29 +1399,14 @@ export function QuizBuilderPage() {
                       onChange={(e) =>
                         updateQuestion(qi, { options: question.options.map((o, j) => (j === oi ? { ...o, text: e.target.value } : o)) })
                       }
-                      placeholder={`Option ${oi + 1}`}
+                      dir="auto" placeholder={`Option ${oi + 1}`}
                       aria-label={`Option ${oi + 1} text`}
                     />
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-small"
-                      disabled={question.options.length <= 2}
-                      onClick={() => updateQuestion(qi, { options: question.options.filter((_, j) => j !== oi) })}
-                    >
-                      Remove
-                    </button>
                   </div>
                 ))}
-                <button
-                  type="button"
-                  className="btn btn-outline btn-small"
-                  onClick={() => updateQuestion(qi, { options: [...question.options, { text: '', isCorrect: false }] })}
-                >
-                  Add option
-                </button>
               </div>
             <Field label="Explanation (optional)">
-              <textarea rows={2} value={question.explanation} onChange={(e) => updateQuestion(qi, { explanation: e.target.value })} />
+              <textarea dir="auto" rows={2} value={question.explanation} onChange={(e) => updateQuestion(qi, { explanation: e.target.value })} />
             </Field>
             <div className="form-actions">
               <button

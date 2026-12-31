@@ -21,7 +21,7 @@ public class QuizPoolService(
 
     public static void ValidateOptions(IReadOnlyList<QuizOptionRequest> options)
     {
-        if (options.Count < 2) throw AppException.BadRequest("A question needs at least two options.");
+        if (options.Count != 4) throw AppException.BadRequest("A question needs exactly four options.");
         if (options.Count(o => o.IsCorrect) != 1)
             throw AppException.BadRequest("A question needs exactly one correct option.");
         foreach (var option in options)
@@ -88,7 +88,7 @@ public class QuizPoolService(
         {
             var options = draft.Options
                 .Where(o => !BannedOptions.Contains(o.Text.Trim().ToLowerInvariant())).ToList();
-            if (options.Count < 2 || options.Count(o => o.IsCorrect) != 1) continue;
+            if (options.Count != 4 || options.Count(o => o.IsCorrect) != 1) continue;
             var topic = MatchTopic(topics, draft.TopicName, request.TopicId);
             var subtopic = await ResolveSubtopicAsync(courseId, topic, draft.SubtopicName, ct);
             var item = new PoolQuestion
