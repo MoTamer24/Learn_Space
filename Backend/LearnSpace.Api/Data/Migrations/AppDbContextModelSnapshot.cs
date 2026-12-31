@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using Pgvector;
 
 #nullable disable
 
@@ -20,6 +21,7 @@ namespace LearnSpace.Api.Data.Migrations
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.Assignment", b =>
@@ -485,6 +487,9 @@ namespace LearnSpace.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CourseId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -492,6 +497,9 @@ namespace LearnSpace.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(5000)
                         .HasColumnType("character varying(5000)");
+
+                    b.Property<Guid?>("LectureId")
+                        .HasColumnType("uuid");
 
                     b.Property<decimal>("Points")
                         .HasPrecision(10, 2)
@@ -502,7 +510,7 @@ namespace LearnSpace.Api.Data.Migrations
                         .HasMaxLength(5000)
                         .HasColumnType("character varying(5000)");
 
-                    b.Property<Guid>("QuizId")
+                    b.Property<Guid?>("QuizId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("SortOrder")
@@ -511,6 +519,12 @@ namespace LearnSpace.Api.Data.Migrations
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<double?>("SourceEndSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("SourceStartSeconds")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -528,9 +542,13 @@ namespace LearnSpace.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LectureId");
+
                     b.HasIndex("QuizId");
 
                     b.HasIndex("TopicId");
+
+                    b.HasIndex("CourseId", "Status");
 
                     b.ToTable("QuizQuestions");
                 });
@@ -862,6 +880,13 @@ namespace LearnSpace.Api.Data.Migrations
                     b.Property<double?>("DurationSeconds")
                         .HasColumnType("double precision");
 
+                    b.Property<string>("IndexingError")
+                        .HasColumnType("text");
+
+                    b.Property<string>("IndexingStatus")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<DateTime?>("ScheduledAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -997,6 +1022,117 @@ namespace LearnSpace.Api.Data.Migrations
                     b.HasIndex("LectureId");
 
                     b.ToTable("LectureResources");
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.RagChatMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CitationsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId", "CreatedAt");
+
+                    b.ToTable("RagChatMessages");
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.RagChatSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("StudentUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentUserId");
+
+                    b.HasIndex("CourseId", "StudentUserId")
+                        .IsUnique();
+
+                    b.ToTable("RagChatSessions");
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.TranscriptChunk", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Vector>("Embedding")
+                        .HasColumnType("vector(768)");
+
+                    b.Property<string>("EmbeddingError")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EmbeddingStatus")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double>("EndSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("Index")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("LectureId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("StartSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId", "EmbeddingStatus");
+
+                    b.HasIndex("LectureId", "Index")
+                        .IsUnique();
+
+                    b.ToTable("TranscriptChunks");
                 });
 
             modelBuilder.Entity("LearnSpace.Api.Modules.Content.TranscriptSegment", b =>
@@ -1648,11 +1784,20 @@ namespace LearnSpace.Api.Data.Migrations
 
             modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.QuizQuestion", b =>
                 {
+                    b.HasOne("LearnSpace.Api.Modules.Catalog.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("LearnSpace.Api.Modules.Content.Lecture", null)
+                        .WithMany()
+                        .HasForeignKey("LectureId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("LearnSpace.Api.Modules.Assessments.Quiz", null)
                         .WithMany()
                         .HasForeignKey("QuizId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("LearnSpace.Api.Modules.Catalog.CourseTopic", null)
                         .WithMany()
@@ -1790,6 +1935,45 @@ namespace LearnSpace.Api.Data.Migrations
 
             modelBuilder.Entity("LearnSpace.Api.Modules.Content.LectureResource", b =>
                 {
+                    b.HasOne("LearnSpace.Api.Modules.Content.Lecture", null)
+                        .WithMany()
+                        .HasForeignKey("LectureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.RagChatMessage", b =>
+                {
+                    b.HasOne("LearnSpace.Api.Modules.Content.RagChatSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.RagChatSession", b =>
+                {
+                    b.HasOne("LearnSpace.Api.Modules.Catalog.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("LearnSpace.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StudentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Content.TranscriptChunk", b =>
+                {
+                    b.HasOne("LearnSpace.Api.Modules.Catalog.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("LearnSpace.Api.Modules.Content.Lecture", null)
                         .WithMany()
                         .HasForeignKey("LectureId")

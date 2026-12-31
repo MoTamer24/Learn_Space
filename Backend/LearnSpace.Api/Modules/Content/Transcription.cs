@@ -51,7 +51,8 @@ public class TranscriptionService(
         var lecture = await RequireViewableLectureAsync(userId, courseId, lectureId, ct);
         var count = await db.TranscriptSegments.CountAsync(s => s.LectureId == lectureId, ct);
         return new TranscriptionStatusDto(lecture.Id, lecture.VideoStatus, lecture.TranscriptionError,
-            lecture.TranscriptionAttempts, lecture.TranscriptLanguage, lecture.DurationSeconds, count);
+            lecture.TranscriptionAttempts, lecture.TranscriptLanguage, lecture.DurationSeconds, count,
+            lecture.IndexingStatus, lecture.IndexingError);
     }
 
     public async Task<TranscriptDto> TranscriptAsync(Guid userId, Guid courseId, Guid lectureId, CancellationToken ct = default)
@@ -195,6 +196,11 @@ public class TranscriptionWorker(
         }
         lecture.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+        if (lecture.VideoStatus == LectureVideoStatus.Transcribed)
+        {
+            var rag = scope.ServiceProvider.GetRequiredService<RagService>();
+            await rag.RebuildChunksAsync(lecture, ct);
+        }
         return true;
     }
 

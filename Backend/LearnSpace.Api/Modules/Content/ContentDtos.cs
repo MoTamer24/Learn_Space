@@ -45,6 +45,8 @@ public record LectureDto(
     string? VideoUrl,
     bool HasVideo,
     string? TranscriptionError,
+    LectureIndexingStatus IndexingStatus,
+    string? IndexingError,
     bool IsCompleted,
     int WatchSeconds,
     List<LectureResourceDto> Resources,
@@ -62,7 +64,9 @@ public record LectureProgressDto(Guid LectureId, bool IsCompleted, int WatchSeco
 
 public record TranscriptionStatusDto(
     Guid LectureId, LectureVideoStatus Status, string? Error, int Attempts,
-    string? Language, double? DurationSeconds, int SegmentCount);
+    string? Language, double? DurationSeconds, int SegmentCount,
+    LectureIndexingStatus IndexingStatus = LectureIndexingStatus.None,
+    string? IndexingError = null);
 
 public record TranscriptSegmentDto(int Index, double Start, double End, string Text);
 

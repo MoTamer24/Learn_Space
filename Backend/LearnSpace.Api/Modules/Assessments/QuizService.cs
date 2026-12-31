@@ -347,7 +347,7 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
         var lectureIds = quizzes.Where(q => q.LectureId.HasValue).Select(q => q.LectureId!.Value).Distinct().ToList();
         var lectures = await db.Lectures.AsNoTracking().Where(l => lectureIds.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, l => l.Title, ct);
-        var questions = await db.QuizQuestions.AsNoTracking().Where(q => quizIds.Contains(q.QuizId))
+        var questions = await db.QuizQuestions.AsNoTracking().Where(q => q.QuizId != null && quizIds.Contains(q.QuizId.Value))
             .OrderBy(q => q.SortOrder).ToListAsync(ct);
         var topicIds = quizzes.Where(q => q.TopicId.HasValue).Select(q => q.TopicId!.Value)
             .Concat(questions.Where(q => q.TopicId.HasValue).Select(q => q.TopicId!.Value)).Distinct().ToList();

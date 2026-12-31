@@ -1,7 +1,9 @@
 """الإعدادات. ممكن تغيّرها بمتغيرات البيئة من غير ما تعدّل الكود."""
 import os
 
-EMBED_MODEL = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-base")
+# Local prototype model only. The service's EMBED_MODEL env means the Gemini
+# embedding model (gemini-embedding-001), so the local one has its own name.
+EMBED_MODEL = os.getenv("LOCAL_EMBED_MODEL", "intfloat/multilingual-e5-base")
 LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
 DB_DIR = os.getenv("DB_DIR", "chroma_db")
 

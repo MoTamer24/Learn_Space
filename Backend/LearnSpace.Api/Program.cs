@@ -37,7 +37,7 @@ builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = maxReq
 // Database
 // ---------------------------------------------------------------------
 builder.Services.AddDbContext<AppDbContext>(o =>
-    o.UseNpgsql(config.GetConnectionString("Default")));
+    o.UseNpgsql(config.GetConnectionString("Default"), npg => npg.UseVector()));
 
 // ---------------------------------------------------------------------
 // Identity + JWT
@@ -145,6 +145,9 @@ builder.Services.AddScoped<TranscriptionService>();
 builder.Services.AddSingleton<VideoUrlSigner>();
 builder.Services.AddHttpClient("ai-transcription");
 builder.Services.AddHostedService<TranscriptionWorker>();
+builder.Services.AddScoped<AiClient>();
+builder.Services.AddScoped<RagService>();
+builder.Services.AddHostedService<IndexingWorker>();
 builder.Services.AddScoped<QuizService>();
 builder.Services.AddScoped<AssignmentService>();
 builder.Services.AddScoped<LearningService>();

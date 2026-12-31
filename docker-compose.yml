@@ -29,6 +29,17 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-transcribe-1}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/whisper-large-v3:free}
+      # Phase 3 RAG (embed/chat/quiz). Keys above stay in this container only.
+      # Empty FAKE_AI inherits FAKE_TRANSCRIBE (one switch fakes everything).
+      FAKE_AI: ${FAKE_AI:-}
+      EMBED_PROVIDER: ${EMBED_PROVIDER:-gemini}
+      EMBED_MODEL: ${EMBED_MODEL:-gemini-embedding-001}
+      EMBED_DIMENSION: ${EMBED_DIMENSION:-768}
+      OPENROUTER_EMBED_MODEL: ${OPENROUTER_EMBED_MODEL:-}
+      LOCAL_EMBED_MODEL: ${LOCAL_EMBED_MODEL:-intfloat/multilingual-e5-base}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.8-flash}
+      OPENROUTER_LLM_MODEL: ${OPENROUTER_LLM_MODEL:-google/gemini-2.0-flash-exp:free}
     volumes:
       - learnspace-lectures:/data/lectures:ro
     ports:

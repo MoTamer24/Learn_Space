@@ -37,6 +37,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<LectureResource> LectureResources => Set<LectureResource>();
     public DbSet<LectureProgress> LectureProgress => Set<LectureProgress>();
     public DbSet<TranscriptSegment> TranscriptSegments => Set<TranscriptSegment>();
+    public DbSet<TranscriptChunk> TranscriptChunks => Set<TranscriptChunk>();
+    public DbSet<RagChatSession> RagChatSessions => Set<RagChatSession>();
+    public DbSet<RagChatMessage> RagChatMessages => Set<RagChatMessage>();
 
     public DbSet<Quiz> Quizzes => Set<Quiz>();
     public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
@@ -61,6 +64,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         configurationBuilder.Properties<LectureStatus>().HaveConversion<string>();
         configurationBuilder.Properties<LectureVideoStatus>().HaveConversion<string>();
         configurationBuilder.Properties<LectureResourceType>().HaveConversion<string>();
+        configurationBuilder.Properties<LectureIndexingStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<ChunkEmbeddingStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<RagChatRole>().HaveConversion<string>();
         configurationBuilder.Properties<AssessmentStatus>().HaveConversion<string>();
         configurationBuilder.Properties<QuestionType>().HaveConversion<string>();
         configurationBuilder.Properties<QuestionSource>().HaveConversion<string>();
@@ -168,6 +174,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.LectureId, x.Index }).IsUnique();
             e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.Cascade);
         });
+        b.HasPostgresExtension("vector");
+        b.Entity<TranscriptChunk>(e =>
+        {
+            e.HasIndex(x => new { x.LectureId, x.Index }).IsUnique();
+            e.HasIndex(x => new { x.CourseId, x.EmbeddingStatus });
+            e.Property(x => x.Embedding).HasColumnType($"vector({RagConstants.EmbeddingDimension})");
+            e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<RagChatSession>(e =>
+        {
+            e.HasIndex(x => new { x.CourseId, x.StudentUserId }).IsUnique();
+            e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.StudentUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<RagChatMessage>(e =>
+        {
+            e.HasIndex(x => new { x.SessionId, x.CreatedAt });
+            e.Property(x => x.Text).HasMaxLength(10000);
+            e.HasOne<RagChatSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<LectureResource>(e =>
         {
             e.Property(x => x.Title).HasMaxLength(200);
@@ -195,6 +222,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Explanation).HasMaxLength(5000);
             e.Property(x => x.Points).HasPrecision(10, 2);
             e.HasOne<Quiz>().WithMany().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.CourseId, x.Status });
             e.HasOne<CourseTopic>().WithMany().HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<QuizOption>(e =>

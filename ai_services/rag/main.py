@@ -10,9 +10,13 @@ import json
 import sys
 from pathlib import Path
 
-import generate
-import store
-from chunking import load_transcript, make_chunks
+try:
+    from . import generate, store
+    from .chunking import load_transcript, make_chunks
+except ImportError:  # run as a plain script inside rag/
+    import generate
+    import store
+    from chunking import load_transcript, make_chunks
 
 OUT = Path("outputs")
 

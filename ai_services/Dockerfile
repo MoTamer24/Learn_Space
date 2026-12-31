@@ -5,6 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py .
+COPY rag/*.py ./rag/
 ENV LECTURES_DIR=/data/lectures
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --retries=5 \

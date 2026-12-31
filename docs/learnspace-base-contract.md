@@ -100,3 +100,30 @@ Quiz DTO includes course/lecture/topic, title, instructions, status, dueAt, dura
 - `GET .../lectures/{lectureId}/video-signed?exp&sig` → video stream, range supported, signature+expiry validated.
 - Lecture DTO gained `hasVideo` and `transcriptionError`; `videoStatus` values:
   `None|Uploaded|Transcribing|Transcribed|Failed`.
+
+## RAG Phase 3 (branch RAG, 2026-12-31)
+
+- Indexing: after transcription, segments are chunked (~180 words, 30 overlap,
+  timestamps preserved) into `TranscriptChunk` rows (Pending, embedding NULL),
+  embedded in the background to Ready/Failed. Lecture DTO/status gained
+  `indexingStatus` (`None|Pending|Indexing|Ready|Failed`) + `indexingError`.
+  Embedding dimension is fixed at **768** (`RagConstants.EmbeddingDimension`,
+  AI service `EMBED_DIMENSION`; default `gemini-embedding-001` free tier).
+- `GET .../lectures/{lectureId}/indexing` → `{lectureId,status,error,chunkCount,readyChunkCount}`.
+- `POST .../lectures/{lectureId}/reindex` (teacher owner) → 202, rebuilds chunks from segments.
+- `POST /api/courses/{courseId}/chat` `{question}` (enrolled/owner only) →
+  `{question, answer}` messages; answer citations are
+  `[{chunkId,lectureId,lectureTitle,startSeconds,endSeconds}]`. Retrieval is
+  restricted to that course's Ready chunks (pgvector cosine, top 6). 409 when
+  nothing is indexed yet. Conversations are stored per student+course.
+- `GET /api/courses/{courseId}/chat/history` → stored messages with citations.
+- `POST .../lectures/{lectureId}/generate-quiz` (teacher) `{count,topicId?,topic?}`
+  → AI draft questions saved in the pool (`QuizId=null`, `Source=Ai`,
+  `Status=Draft`, source timestamps). MCQ-only, 4 options, one correct.
+- `GET /api/courses/{courseId}/question-pool?status=` (teacher) → pool questions.
+- `POST .../question-pool/{id}/approve|reject`, `PUT .../question-pool/{id}`
+  (teacher) → review/edit. Approved questions form the pool personalized
+  quizzes assemble from in Phase 4.
+- AI service gained `/chunk`, `/embed`, `/chat`, `/quiz`; providers switch by
+  env (`TRANSCRIBE_PROVIDER`, `EMBED_PROVIDER`, `LLM_PROVIDER`), keys only in
+  the ai container. `FAKE_AI=true` (or `FAKE_TRANSCRIBE=true`) = keyless fake mode.

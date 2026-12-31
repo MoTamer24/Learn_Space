@@ -1030,3 +1030,38 @@ input:focus, select:focus, textarea:focus { border-color: #6366f1; outline-color
 .transcript-line.active { background: #e0e7ff; box-shadow: inset 3px 0 0 #6366f1; }
 .transcript-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 700; color: #4f46e5; font-size: .85rem; padding-top: 2px; }
 .transcript-text { flex: 1; text-align: right; unicode-bidi: plaintext; line-height: 1.9; }
+
+/* ===== Phase 3 RAG: lecture chat, citations, indexing, question pool =====
+   Calm slate/indigo + teal accents; rose only for danger/reject. */
+.rag-chat-panel { margin-top: 20px; }
+.rag-chat-messages { max-height: 62vh; min-height: 280px; }
+.rag-chat-empty { align-self: center; margin: auto; max-width: 560px; width: 100%; }
+.rag-suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.rag-suggestion {
+  padding: 7px 13px; border: 1.5px solid #c7d2fe; border-radius: 999px;
+  background: #eef2ff; color: #3730a3; font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer;
+}
+.rag-suggestion:hover { background: #e0e7ff; border-color: #a5b4fc; }
+.rag-bubble-assistant { border-left: 4px solid #14b8a6; max-width: min(82%, 680px); }
+.rag-role-label {
+  display: block; margin-bottom: 5px; color: #0f766e;
+  font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+}
+.rag-message-text { text-align: start; unicode-bidi: plaintext; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rag-citations { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.rag-citation-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px;
+  border: 1px solid #c7d2fe; border-radius: 999px; background: #eef2ff;
+  color: #3730a3; font-size: .82rem; font-weight: 700; line-height: 1.35;
+}
+.rag-citation-chip:hover { background: #e0e7ff; color: #312e81; border-color: #a5b4fc; }
+.rag-typing { color: var(--muted); }
+.rag-chat-compose textarea { border: 1.5px solid var(--input-border); border-radius: 12px; padding: 10px 12px; background: #fff; color: var(--text); font: inherit; }
+.rag-indexing-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 14px; font-weight: 600; }
+.rag-generate-form { align-items: end; }
+.rag-draft-card h3 { margin-bottom: 10px; }
+.rag-draft-card .answer-options li { justify-content: space-between; }
+@media (max-width: 760px) {
+  .rag-bubble-assistant { max-width: 92%; }
+  .rag-chat-messages { max-height: 56vh; padding: 14px; }
+}

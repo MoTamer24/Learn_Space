@@ -241,20 +241,20 @@ export function ProgressBar({ percent }: { percent?: number | null }) {
   );
 }
 
-export function StatusTag({ status }: { status?: string | null }) {
+export function StatusTag({ status, label }: { status?: string | null; label?: string }) {
   if (!status) return null;
   const normalized = String(status).toLowerCase().replace(/\s+/g, '');
   const cls =
-    ['published', 'graded', 'active', 'ready', 'submitted'].includes(normalized)
+    ['published', 'graded', 'active', 'ready', 'submitted', 'approved', 'transcribed'].includes(normalized)
       ? 'tag tag-success'
-      : ['pendinggrading', 'draft', 'late', 'notsubmitted', 'notstarted'].includes(normalized)
+      : ['pendinggrading', 'draft', 'late', 'notsubmitted', 'notstarted', 'pending'].includes(normalized)
         ? 'tag tag-warn'
-        : normalized === 'inprogress'
+        : ['inprogress', 'indexing', 'transcribing', 'uploaded'].includes(normalized)
           ? 'tag tag-blue'
-          : normalized === 'failed'
+          : ['failed', 'rejected'].includes(normalized)
             ? 'tag tag-danger'
             : 'tag tag-gray';
-  return <span className={cls}>{statusLabel(status)}</span>;
+  return <span className={cls}>{label ?? statusLabel(status)}</span>;
 }
 
 export function PageHeader({

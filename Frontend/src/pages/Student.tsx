@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { API_BASE, downloadFile, fetchObjectUrl, get, post, put, query, resolveUrl, upload, type Dto } from '../api';
 import { useAuth } from '../auth';
 import { CourseCard, Empty, ErrorBox, Field, KpiCard, Loading, Modal, Notice, PageHeader, ProgressBar, SearchFilters, StatusTag, WeekView } from '../components';
@@ -538,6 +538,7 @@ export function CourseDetailPage() {
           <NavLink to={`/courses/${id}/lectures`} className={({ isActive }) => isActive ? 'active' : ''}>Lectures ({detail.data.lectures.length})</NavLink>
           <NavLink to={`/courses/${id}/quizzes`} className={({ isActive }) => isActive ? 'active' : ''}>Quizzes ({detail.data.quizzes.length})</NavLink>
           <NavLink to={`/courses/${id}/assignments`} className={({ isActive }) => isActive ? 'active' : ''}>Assignments ({detail.data.assignments.length})</NavLink>
+          <NavLink to={`/courses/${id}/chat`} className={({ isActive }) => isActive ? 'active' : ''}>Ask AI</NavLink>
         </nav>
       )}
 
@@ -725,6 +726,12 @@ function formatTimestamp(seconds: number): string {
 
 export function LecturePage() {
   const { courseId, lectureId } = useParams();
+  const [searchParams] = useSearchParams();
+  // Citation links land here as ?t=<seconds>: seek the video (and highlight
+  // the transcript line) to that exact moment once media/transcript load.
+  const seekParam = Number(searchParams.get('t'));
+  const seekSeconds = Number.isFinite(seekParam) && seekParam > 0 ? seekParam : null;
+  const appliedSeekRef = useRef<string | null>(null);
   const { user } = useAuth();
   const action = useAction();
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -785,6 +792,44 @@ export function LecturePage() {
     return () => { cancelled = true; if (timer) window.clearTimeout(timer); };
   }, [courseId, lectureId, lecture?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const applySeek = () => {
+    const video = videoRef.current;
+    if (!video || seekSeconds === null) return;
+    const key = `${lectureId}:${seekSeconds}`;
+    if (appliedSeekRef.current === key) return;
+    // Setting currentTime before metadata loads is unreliable; the
+    // onLoadedMetadata handler calls this again once duration is known.
+    if (video.readyState < 1) return;
+    appliedSeekRef.current = key;
+    video.currentTime = Math.min(seekSeconds, Number.isFinite(video.duration) && video.duration > 0 ? video.duration : seekSeconds);
+  };
+
+  useEffect(() => {
+    if (videoUrl) applySeek();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoUrl, seekSeconds, lectureId]);
+
+  // Highlight (and reveal) the transcript line at the citation moment.
+  useEffect(() => {
+    if (seekSeconds === null) return;
+    const segs = asArray(transcript?.segments);
+    if (!segs.length) return;
+    let idx = segs.findIndex((seg) => seekSeconds >= Number(seg.start) && seekSeconds < Number(seg.end));
+    if (idx < 0) idx = segs.reduce((best, seg, i) => (Number(seg.start) <= seekSeconds ? i : best), -1);
+    if (idx >= 0) {
+      setActiveSegment(idx);
+      // Reveal the line inside the transcript panel only — do not scroll
+      // the whole page away from the video the citation pointed at.
+      const line = segmentRefs.current[idx];
+      const panel = line?.parentElement;
+      if (line && panel) {
+        const lineRect = line.getBoundingClientRect();
+        const panelRect = panel.getBoundingClientRect();
+        panel.scrollTop += lineRect.top - panelRect.top - panel.clientHeight / 2 + lineRect.height / 2;
+      }
+    }
+  }, [transcript, seekSeconds]);
+
   if (detail.loading) return <Loading label="Loading lecture…" />;
   if (detail.error) return <ErrorBox message={detail.error} onRetry={detail.reload} />;
   if (!lecture) {
@@ -839,6 +884,7 @@ export function LecturePage() {
                 playsInline
                 preload="metadata"
                 src={videoUrl}
+                onLoadedMetadata={() => applySeek()}
                 onTimeUpdate={(e) => {
                   const t = e.currentTarget.currentTime;
                   const segs = asArray(transcript?.segments);

@@ -2,7 +2,10 @@
 import os
 import time
 
-from config import LLM_MODEL
+try:
+    from .config import LLM_MODEL
+except ImportError:  # run as a plain script inside rag/
+    from config import LLM_MODEL
 
 
 def ask(prompt, schema=None, retries=3):

@@ -1,7 +1,10 @@
 """توليد الـ Notes والـ Quiz من محتوى المحاضرة فقط."""
 from pydantic import BaseModel, Field
 
-import llm
+try:
+    from . import llm
+except ImportError:  # run as a plain script inside rag/
+    import llm
 
 RULES = """قواعد:
 - استخدم المعلومات الموجودة في نص المحاضرة فقط، ومتضيفش حاجة من عندك.

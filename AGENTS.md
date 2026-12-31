@@ -149,4 +149,27 @@ AI transcription/summarization/RAG/citations, AI question pool and personalized 
   JWT video endpoint still works.
 - Root `docker-compose.yml`: api + ai + pgvector/pgvector:pg17, shared lectures
   volume (ai read-only), persistent DB volume. `.env` is gitignored.
-- Still later: chunking, embeddings, RAG, summary, AI quizzes.
+- Still later: summary, personalized quizzes, mastery analytics (Phase 4).
+
+## RAG Phase 3 decisions (branch RAG, 2026-12-31)
+
+- Workflow, not agent: chunk → embed → retrieve → answer/generate. The
+  Phase 4 planner will be a bounded agent over stored events; the
+  Obsidian-style knowledge graph is a helper projection, never source of truth.
+- Segments are source of truth; `TranscriptChunk` is a rebuildable projection
+  (Pending with NULL embedding → Ready/Failed; never zero vectors). pgvector
+  in the same Postgres (no ChromaDB in the platform; the college prototype in
+  `ai_services/rag/` contributed chunking/quiz/prompt rules).
+- Embedding dimension fixed at 768 (`RagConstants.EmbeddingDimension` =
+  `EMBED_DIMENSION`); default `gemini-embedding-001` free tier. Changing
+  model/dimension means re-embedding everything (reindex per lecture).
+- Provider interfaces in the AI service: Transcriber / Embedder / LLM switch
+  by env (`TRANSCRIBE_PROVIDER`, `EMBED_PROVIDER`, `LLM_PROVIDER`); local e5
+  is an optional Embedder implementation, not required (Mohamed's device).
+  `FAKE_AI=true` runs embed/chat/quiz keyless for E2E.
+- Retrieval isolation is hard: chat searches only the requested course's
+  Ready chunks, after `RequireCanViewAsync`. Citations carry lecture +
+  timestamps from chunk data, not from model text.
+- AI quiz questions land as Draft in a pool (`QuizId=null`, Source=Ai, source
+  timestamps); teacher approves/edits/rejects. Approved pool feeds Phase 4
+  personalized quizzes. Chat history is stored per student+course for Phase 4.

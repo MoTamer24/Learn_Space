@@ -6,6 +6,11 @@ public enum LectureStatus { Draft, Published }
 /// Transcribed = segments saved, Failed = see TranscriptionError (manual retry).
 public enum LectureVideoStatus { None, Uploaded, Transcribing, Transcribed, Failed }
 public enum LectureResourceType { File, Link }
+/// RAG indexing state for a transcribed lecture: chunks are created Pending,
+/// embedded in the background, then Ready (searchable) or Failed (retryable).
+public enum LectureIndexingStatus { None, Pending, Indexing, Ready, Failed }
+public enum ChunkEmbeddingStatus { Pending, Ready, Failed }
+public enum RagChatRole { Student, Assistant }
 
 public class Lecture
 {
@@ -24,6 +29,8 @@ public class Lecture
     public string? TranscriptionError { get; set; }
     public int TranscriptionAttempts { get; set; }
     public string? TranscriptLanguage { get; set; }
+    public LectureIndexingStatus IndexingStatus { get; set; } = LectureIndexingStatus.None;
+    public string? IndexingError { get; set; }
     public double? DurationSeconds { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -65,5 +72,45 @@ public class TranscriptSegment
     public double Start { get; set; }
     public double End { get; set; }
     public string Text { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// A searchable piece of a transcript. Segments stay the source of truth;
+/// chunks are a rebuildable projection. Embedding is NULL until Ready
+/// (never zeros). Dimension is fixed: see RagConstants.EmbeddingDimension.
+public class TranscriptChunk
+{
+    public Guid Id { get; set; }
+    public Guid LectureId { get; set; }
+    public Guid CourseId { get; set; }
+    public int Index { get; set; }
+    public double StartSeconds { get; set; }
+    public double EndSeconds { get; set; }
+    public string Text { get; set; } = "";
+    public Pgvector.Vector? Embedding { get; set; }
+    public ChunkEmbeddingStatus EmbeddingStatus { get; set; } = ChunkEmbeddingStatus.Pending;
+    public string? EmbeddingError { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// One RAG chat thread per student+course. Stored for Phase 4 personalization.
+public class RagChatSession
+{
+    public Guid Id { get; set; }
+    public Guid CourseId { get; set; }
+    public Guid StudentUserId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class RagChatMessage
+{
+    public Guid Id { get; set; }
+    public Guid SessionId { get; set; }
+    public RagChatRole Role { get; set; }
+    public string Text { get; set; } = "";
+    /// JSON array of {chunkId, lectureId, startSeconds, endSeconds} for assistant replies.
+    public string CitationsJson { get; set; } = "[]";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

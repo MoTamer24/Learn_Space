@@ -1,7 +1,10 @@
 """تحميل ملف الترانسكربت وتقسيمه لأجزاء محتفظة بالتوقيتات."""
 import json
 
-from config import CHUNK_WORDS, OVERLAP_WORDS
+try:
+    from .config import CHUNK_WORDS, OVERLAP_WORDS
+except ImportError:  # run as a plain script inside rag/
+    from config import CHUNK_WORDS, OVERLAP_WORDS
 
 
 def load_transcript(path):

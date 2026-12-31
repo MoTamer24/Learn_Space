@@ -3,7 +3,7 @@ namespace LearnSpace.Api.Modules.Assessments;
 public enum AssessmentStatus { Draft, Published }
 public enum QuestionType { MultipleChoice, Written }
 public enum QuestionSource { Manual, Ai }
-public enum QuestionStatus { Draft, Approved, Published }
+public enum QuestionStatus { Draft, Approved, Published, Rejected }
 public enum AttemptStatus { InProgress, Submitted, PendingGrading, Graded }
 public enum SubmissionStatus { Submitted, Graded }
 
@@ -25,7 +25,13 @@ public class Quiz
 public class QuizQuestion
 {
     public Guid Id { get; set; }
-    public Guid QuizId { get; set; }
+    /// Null while the question lives in the teacher-approved pool (AI drafts);
+    /// set when assembled into a quiz.
+    public Guid? QuizId { get; set; }
+    public Guid? CourseId { get; set; }
+    public Guid? LectureId { get; set; }
+    public double? SourceStartSeconds { get; set; }
+    public double? SourceEndSeconds { get; set; }
     public Guid? TopicId { get; set; }
     public QuestionType Type { get; set; }
     public string Prompt { get; set; } = "";

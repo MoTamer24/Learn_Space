@@ -1,7 +1,10 @@
 """الـ Embeddings والتخزين والبحث (ChromaDB)."""
 from functools import lru_cache
 
-from config import DB_DIR, EMBED_MODEL
+try:
+    from .config import DB_DIR, EMBED_MODEL
+except ImportError:  # run as a plain script inside rag/
+    from config import DB_DIR, EMBED_MODEL
 
 
 @lru_cache(maxsize=1)

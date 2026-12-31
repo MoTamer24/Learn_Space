@@ -17,7 +17,7 @@ Items intentionally deferred from the first functioning base. “Later” means 
 
 - Egyptian Arabic speech-to-text with timestamps.
 - Lecture summarization and structured knowledge extraction.
-- Chunking, embeddings, RAG chat, and lecture/timestamp citations.
+- ~~Chunking, embeddings, RAG chat, citations~~ — done in Phase 3 (branch RAG).
 - AI-generated question pool with teacher approval.
 - Personalized weak-topic quizzes and mastery analytics.
 - Automatic topic tagging/classification beyond the teacher-approved topic list.

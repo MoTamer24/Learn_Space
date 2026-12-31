@@ -285,8 +285,8 @@ public class ContentService(
             .Where(q => q.LectureId.HasValue && lectureIds.Contains(q.LectureId.Value))
             .ToListAsync(ct);
         var quizIds = quizzes.Select(q => q.Id).ToList();
-        var points = await db.QuizQuestions.AsNoTracking().Where(q => quizIds.Contains(q.QuizId))
-            .GroupBy(q => q.QuizId).Select(g => new { QuizId = g.Key, Points = g.Sum(q => q.Points) })
+        var points = await db.QuizQuestions.AsNoTracking().Where(q => q.QuizId != null && quizIds.Contains(q.QuizId.Value))
+            .GroupBy(q => q.QuizId!.Value).Select(g => new { QuizId = g.Key, Points = g.Sum(q => q.Points) })
             .ToDictionaryAsync(x => x.QuizId, x => x.Points, ct);
 
         return lectures.Select(lecture =>
@@ -298,7 +298,7 @@ public class ContentService(
                 lecture.VideoContentType, lecture.VideoSizeBytes,
                 lecture.VideoKey is null ? null : $"/api/courses/{lecture.CourseId}/lectures/{lecture.Id}/video",
                 lecture.VideoKey is not null,
-                lecture.TranscriptionError,
+                lecture.TranscriptionError, lecture.IndexingStatus, lecture.IndexingError,
                 lectureProgress?.IsCompleted ?? false, lectureProgress?.WatchSeconds ?? 0,
                 resources.Where(r => r.LectureId == lecture.Id).Select(r => ToDto(lecture.CourseId, r)).ToList(),
                 quizzes.Where(q => q.LectureId == lecture.Id)

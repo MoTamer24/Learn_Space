@@ -25,8 +25,8 @@ public class LearningService(
         var attempts = await db.QuizAttempts.AsNoTracking()
             .Where(a => a.StudentUserId == studentUserId && quizIds.Contains(a.QuizId))
             .ToDictionaryAsync(a => a.QuizId, ct);
-        var quizPoints = await db.QuizQuestions.AsNoTracking().Where(q => quizIds.Contains(q.QuizId))
-            .GroupBy(q => q.QuizId).Select(g => new { QuizId = g.Key, Points = g.Sum(q => q.Points) })
+        var quizPoints = await db.QuizQuestions.AsNoTracking().Where(q => q.QuizId != null && quizIds.Contains(q.QuizId.Value))
+            .GroupBy(q => q.QuizId!.Value).Select(g => new { QuizId = g.Key, Points = g.Sum(q => q.Points) })
             .ToDictionaryAsync(x => x.QuizId, x => x.Points, ct);
 
         var assignments = await db.Assignments.AsNoTracking()
@@ -69,8 +69,8 @@ public class LearningService(
         var attempts = await db.QuizAttempts.AsNoTracking()
             .Where(a => a.StudentUserId == studentUserId && quizIds.Contains(a.QuizId))
             .ToDictionaryAsync(a => a.QuizId, ct);
-        var quizPoints = await db.QuizQuestions.AsNoTracking().Where(q => quizIds.Contains(q.QuizId))
-            .GroupBy(q => q.QuizId).Select(g => new { QuizId = g.Key, Points = g.Sum(q => q.Points) })
+        var quizPoints = await db.QuizQuestions.AsNoTracking().Where(q => q.QuizId != null && quizIds.Contains(q.QuizId.Value))
+            .GroupBy(q => q.QuizId!.Value).Select(g => new { QuizId = g.Key, Points = g.Sum(q => q.Points) })
             .ToDictionaryAsync(x => x.QuizId, x => x.Points, ct);
 
         var assignments = await db.Assignments.AsNoTracking()

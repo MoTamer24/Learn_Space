@@ -21,6 +21,64 @@ export interface User {
 // does not pin every field (dashboards, grades, attempts).
 export type Dto = Record<string, any>;
 
+// --- Phase 3 RAG DTOs (exact backend shapes, camelCase, enums as strings) ---
+
+export type IndexingStatus = 'None' | 'Pending' | 'Indexing' | 'Ready' | 'Failed';
+
+export interface LectureIndexing {
+  lectureId: string;
+  status: IndexingStatus;
+  error: string | null;
+  chunkCount: number;
+  readyChunkCount: number;
+}
+
+export interface ChatCitation {
+  chunkId: string;
+  lectureId: string;
+  lectureTitle: string;
+  startSeconds: number;
+  endSeconds: number;
+}
+
+export interface CourseChatMessage {
+  id: string;
+  role: 'Student' | 'Assistant';
+  text: string;
+  citations: ChatCitation[];
+  createdAt: string;
+}
+
+export interface CourseChatResponse {
+  question: CourseChatMessage;
+  answer: CourseChatMessage;
+}
+
+export type DraftQuestionStatus = 'Draft' | 'Approved' | 'Rejected';
+
+export interface DraftQuestionOption {
+  id: string;
+  text: string;
+  isCorrect: boolean;
+  sortOrder: number;
+}
+
+export interface DraftQuestion {
+  id: string;
+  courseId: string;
+  lectureId: string | null;
+  topicId: string | null;
+  prompt: string;
+  explanation: string | null;
+  points: number;
+  source: 'Ai';
+  status: DraftQuestionStatus;
+  sourceStartSeconds: number | null;
+  sourceEndSeconds: number | null;
+  options: DraftQuestionOption[];
+  createdAt: string;
+}
+
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }

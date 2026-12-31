@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { del, downloadFile, fetchObjectUrl, get, post, put, upload, type Dto } from '../api';
 import { AssignmentAttachments } from '../AssignmentAttachments';
+import { LectureAiPanel } from './Rag';
 import { useAuth } from '../auth';
 import { DeleteButton, CourseCard, Empty, ErrorBox, Field, KpiCard, ListControls, Loading, Notice, PageHeader, StatusTag, WeekView, sortAndFilterItems } from '../components';
 import { useAction, useAsync } from '../hooks';
@@ -612,6 +613,9 @@ function LectureManager({ courseId, lectures, reload }: { courseId: string; lect
               </span>
             </Link>
             <StatusTag status={lecture.status} />
+            {lecture.indexingStatus && lecture.indexingStatus !== 'None' && (
+              <StatusTag status={lecture.indexingStatus} label={`AI index: ${lecture.indexingStatus}`} />
+            )}
             <DeleteButton
               confirmText={`Delete lecture "${lecture.title}"? Its video and resources will be removed for students.`}
               onConfirm={async (password) => {
@@ -809,6 +813,13 @@ export function LectureManagePage() {
           <button type="submit" className="btn btn-small" disabled={action.busy || !videoFile}>Upload video</button>
         </form>
       </section>
+
+      <LectureAiPanel
+        courseId={courseId!}
+        lectureId={lecture.id}
+        initialStatus={lecture.indexingStatus ?? null}
+        initialError={lecture.indexingError ?? null}
+      />
 
       <section className="card card-body section-gap" aria-labelledby="lecture-resources-heading">
         <h2 id="lecture-resources-heading">Resources</h2>
@@ -1066,6 +1077,7 @@ export function ManageCoursePage({ initialTab = 'overview' }: { initialTab?: Man
         <Link className="btn btn-outline" to={`/teacher/courses/${courseIdValue}/edit`}>Edit course details</Link>
         <Link className="btn btn-outline" to={`/courses/${courseIdValue}`}>Preview as student</Link>
         <Link className="btn btn-outline" to={`/teacher/courses/${courseIdValue}/students`}>Students</Link>
+        <Link className="btn btn-outline" to={`/teacher/courses/${courseIdValue}/question-pool`}>AI question pool</Link>
         <button
           type="button"
           className="btn btn-outline"
@@ -1113,6 +1125,7 @@ export function ManageCoursePage({ initialTab = 'overview' }: { initialTab?: Man
               <div><span className="muted">Groups</span><strong>{groups.length}</strong><button type="button" className="link-button" onClick={() => setTab('groups')}>Manage groups</button></div>
               <div><span className="muted">Topics</span><strong>{topics.length}</strong><button type="button" className="link-button" onClick={() => setTab('topics')}>Manage topics</button></div>
               <div><span className="muted">Students</span><strong>{course.enrollmentCount ?? 0}</strong><Link className="link-button" to={`/teacher/courses/${courseIdValue}/students`}>View students</Link></div>
+              <div><span className="muted">AI questions</span><strong>Pool</strong><Link className="link-button" to={`/teacher/courses/${courseIdValue}/question-pool`}>Review AI drafts</Link></div>
             </div>
           </section>
           <form
@@ -1149,7 +1162,10 @@ export function ManageCoursePage({ initialTab = 'overview' }: { initialTab?: Man
                 <h2 id="quizzes-heading">Quizzes</h2>
                 <p className="muted">Multiple-choice and auto-graded. Open analytics to see how students performed.</p>
               </div>
-              <Link className="btn" to={`/teacher/courses/${courseIdValue}/quizzes/new`}>+ Add quiz</Link>
+              <span className="form-actions">
+                <Link className="btn btn-outline" to={`/teacher/courses/${courseIdValue}/question-pool`}>AI question pool</Link>
+                <Link className="btn" to={`/teacher/courses/${courseIdValue}/quizzes/new`}>+ Add quiz</Link>
+              </span>
             </div>
             <ListControls search={quizSearch} onSearch={setQuizSearch} status={quizStatus} onStatus={setQuizStatus} statuses={[['Published', 'Published'], ['Draft', 'Draft']]} sort={quizSort} onSort={setQuizSort} placeholder="Search quizzes" />
             <div className="course-item-list">
