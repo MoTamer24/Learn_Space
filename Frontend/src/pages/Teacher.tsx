@@ -1043,6 +1043,7 @@ export function ManageCoursePage({ initialTab = 'overview' }: { initialTab?: Man
     <>
       <Link className="btn" to={`/teacher/courses/${courseIdValue}/lectures/new`}>+ Add lecture</Link>
       <Link className="btn" to={`/teacher/courses/${courseIdValue}/quizzes/new`}>+ Add quiz</Link>
+      <Link className="btn btn-outline" to={`/teacher/courses/${courseIdValue}/quiz-pool`}>Question pool & builder</Link>
       <Link className="btn" to={`/teacher/courses/${courseIdValue}/assignments/new`}>+ Add assignment</Link>
     </>
   );

@@ -49,6 +49,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
     public DbSet<AssignmentAttachment> AssignmentAttachments => Set<AssignmentAttachment>();
+    public DbSet<PoolQuestion> PoolQuestions => Set<PoolQuestion>();
+    public DbSet<PoolOption> PoolOptions => Set<PoolOption>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -68,6 +70,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         configurationBuilder.Properties<AttemptStatus>().HaveConversion<string>();
         configurationBuilder.Properties<SubmissionStatus>().HaveConversion<string>();
         configurationBuilder.Properties<InboxItemType>().HaveConversion<string>();
+        configurationBuilder.Properties<TopicStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<ExtractionStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<QuestionDifficulty>().HaveConversion<string>();
     }
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -257,6 +262,29 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Body).HasMaxLength(5000);
             e.HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.SenderUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<CourseTopic>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(160);
+            e.HasOne<CourseTopic>().WithMany().HasForeignKey(x => x.ParentTopicId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<PoolQuestion>(e =>
+        {
+            e.Property(x => x.Prompt).HasMaxLength(5000);
+            e.Property(x => x.Explanation).HasMaxLength(5000);
+            e.Property(x => x.SourceReference).HasMaxLength(1000);
+            e.Property(x => x.DetailTag).HasMaxLength(160);
+            e.Property(x => x.Points).HasPrecision(10, 2);
+            e.HasIndex(x => new { x.CourseId, x.Status });
+            e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<CourseTopic>().WithMany().HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<CourseTopic>().WithMany().HasForeignKey(x => x.SubtopicId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<PoolOption>(e =>
+        {
+            e.Property(x => x.Text).HasMaxLength(2000);
+            e.HasOne<PoolQuestion>().WithMany().HasForeignKey(x => x.PoolQuestionId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<AssignmentAttachment>(e =>
         {

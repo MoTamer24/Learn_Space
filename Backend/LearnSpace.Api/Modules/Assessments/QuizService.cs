@@ -3,6 +3,7 @@ using LearnSpace.Api.Common.Errors;
 using LearnSpace.Api.Data;
 using LearnSpace.Api.Modules.Catalog;
 using LearnSpace.Api.Modules.Enrollments;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace LearnSpace.Api.Modules.Assessments;
@@ -49,6 +50,8 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
         var quiz = await db.Quizzes.SingleOrDefaultAsync(q => q.Id == quizId, ct)
             ?? throw AppException.NotFound("Quiz not found.");
         await access.RequireOwnerAsync(teacherId, quiz.CourseId, ct);
+        if (quiz.Status == AssessmentStatus.Published)
+            throw AppException.Conflict("A published quiz is frozen. Create a new quiz instead of editing it.");
         if (await db.QuizAttempts.AnyAsync(a => a.QuizId == quizId, ct))
             throw AppException.Conflict("A quiz cannot be edited after students have started it.");
         await ValidateQuizRequestAsync(quiz.CourseId, request, ct);
@@ -92,10 +95,13 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
         }
 
         var now = DateTime.UtcNow;
-        if (quiz.DueAt.HasValue && quiz.DueAt.Value <= now)
-            throw AppException.Conflict("This quiz is past its due date.");
+        var closesAt = quiz.ClosesAt ?? quiz.DueAt;
+        if (quiz.OpensAt.HasValue && quiz.OpensAt.Value > now)
+            throw AppException.Conflict("This quiz has not opened yet.");
+        if (closesAt.HasValue && closesAt.Value <= now)
+            throw AppException.Conflict("This quiz window has closed.");
         var deadline = now.AddMinutes(quiz.DurationMinutes);
-        if (quiz.DueAt.HasValue && quiz.DueAt.Value < deadline) deadline = quiz.DueAt.Value;
+        if (closesAt.HasValue && closesAt.Value < deadline) deadline = closesAt.Value;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var attempt = new QuizAttempt
@@ -113,16 +119,27 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
             .OrderBy(q => q.SortOrder).ToListAsync(ct);
         var options = await db.QuizOptions.AsNoTracking()
             .Where(o => questions.Select(q => q.Id).Contains(o.QuestionId)).ToListAsync(ct);
-        db.QuizAnswers.AddRange(questions.Select(question => new QuizAnswer
+        var rng = new Random(HashCode.Combine(attempt.Id, studentUserId));
+        var shuffledQuestions = questions.OrderBy(_ => rng.Next()).ToList();
+        db.QuizAnswers.AddRange(shuffledQuestions.Select((question, index) =>
         {
-            AttemptId = attempt.Id,
-            QuestionId = question.Id,
-            TopicId = question.TopicId,
-            QuestionPrompt = question.Prompt,
-            QuestionType = question.Type,
-            Points = question.Points,
-            Explanation = question.Explanation,
-            CorrectOptionText = options.SingleOrDefault(o => o.QuestionId == question.Id && o.IsCorrect)?.Text
+            var shuffledOptions = options.Where(o => o.QuestionId == question.Id)
+                .OrderBy(_ => rng.Next()).ToList();
+            return new QuizAnswer
+            {
+                AttemptId = attempt.Id,
+                QuestionId = question.Id,
+                TopicId = question.TopicId,
+                SortOrder = index,
+                QuestionPrompt = question.Prompt,
+                QuestionType = question.Type,
+                Points = question.Points,
+                Explanation = question.Explanation,
+                CorrectOptionId = shuffledOptions.SingleOrDefault(o => o.IsCorrect)?.Id,
+                CorrectOptionText = shuffledOptions.SingleOrDefault(o => o.IsCorrect)?.Text,
+                OptionsSnapshotJson = JsonSerializer.Serialize(shuffledOptions.Select((o, i) =>
+                    new { id = o.Id, text = o.Text, sortOrder = i }))
+            };
         }));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -175,7 +192,10 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
                     throw AppException.BadRequest("A selected option does not belong to its question.");
                 answer.SelectedOptionId = option?.Id;
                 answer.SelectedOptionText = option?.Text;
-                answer.IsCorrect = option?.IsCorrect ?? false;
+                answer.IsCorrect = option is not null &&
+                    (answer.CorrectOptionId.HasValue
+                        ? option.Id == answer.CorrectOptionId.Value
+                        : option.IsCorrect);
                 answer.AwardedPoints = answer.IsCorrect == true ? answer.Points : 0;
                 answer.TextAnswer = null;
             }
@@ -191,6 +211,50 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
         await db.SaveChangesAsync(ct);
         await FinalizeAttemptAsync(attempt, DateTime.UtcNow, ct);
         return await ToAttemptDtoAsync(attempt, viewerIsOwner: false, ct);
+    }
+
+    public async Task<QuizAttemptDto> SaveAnswersAsync(
+        Guid studentUserId, Guid attemptId, SaveAnswersRequest request, CancellationToken ct = default)
+    {
+        var attempt = await db.QuizAttempts.SingleOrDefaultAsync(a => a.Id == attemptId, ct)
+            ?? throw AppException.NotFound("Quiz attempt not found.");
+        if (attempt.StudentUserId != studentUserId)
+            throw AppException.Forbidden("This attempt belongs to another student.");
+        if (attempt.Status != AttemptStatus.InProgress)
+            return await ToAttemptDtoAsync(attempt, viewerIsOwner: false, ct);
+        if (DateTime.UtcNow > attempt.DeadlineAt)
+        {
+            await FinalizeAttemptAsync(attempt, attempt.DeadlineAt, ct);
+            throw AppException.Conflict("Time is up. The attempt was submitted automatically.");
+        }
+        var answers = await db.QuizAnswers.Where(a => a.AttemptId == attempt.Id).ToListAsync(ct);
+        foreach (var input in request.Answers ?? [])
+        {
+            var answer = answers.SingleOrDefault(a => a.QuestionId == input.QuestionId);
+            if (answer is null) continue;
+            var snapshot = ParseSnapshot(answer.OptionsSnapshotJson);
+            var option = input.SelectedOptionId.HasValue
+                ? snapshot.SingleOrDefault(o => o.Id == input.SelectedOptionId.Value) : null;
+            if (input.SelectedOptionId.HasValue && option is null)
+                throw AppException.BadRequest("A selected option does not belong to its question.");
+            answer.SelectedOptionId = option?.Id;
+            answer.SelectedOptionText = option?.Text;
+        }
+        await db.SaveChangesAsync(ct);
+        return await ToAttemptDtoAsync(attempt, viewerIsOwner: false, ct);
+    }
+
+    public async Task<QuizDto> PublishAsync(Guid teacherId, Guid quizId, CancellationToken ct = default)
+    {
+        var quiz = await db.Quizzes.SingleOrDefaultAsync(q => q.Id == quizId, ct)
+            ?? throw AppException.NotFound("Quiz not found.");
+        await access.RequireOwnerAsync(teacherId, quiz.CourseId, ct);
+        if (!await db.QuizQuestions.AnyAsync(q => q.QuizId == quizId, ct))
+            throw AppException.BadRequest("A published quiz needs at least one question.");
+        quiz.Status = AssessmentStatus.Published;
+        quiz.PublishedAt ??= DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(teacherId, quizId, ct);
     }
 
     public async Task<List<QuizAttemptDto>> ListAttemptsAsync(Guid teacherId, Guid quizId, CancellationToken ct = default)
@@ -265,6 +329,10 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
     private async Task ValidateQuizRequestAsync(Guid courseId, QuizRequest request, CancellationToken ct)
     {
         if (request.DurationMinutes < 1) throw AppException.BadRequest("Quiz duration must be positive.");
+        var opens = Input.Utc(request.OpensAt);
+        var closes = Input.Utc(request.ClosesAt) ?? Input.Utc(request.DueAt);
+        if (opens.HasValue && closes.HasValue && closes.Value <= opens.Value)
+            throw AppException.BadRequest("Quiz close time must be after its open time.");
         if (request.LectureId.HasValue && !await db.Lectures.AnyAsync(l => l.Id == request.LectureId.Value && l.CourseId == courseId, ct))
             throw AppException.NotFound("Lecture not found in this course.");
         var topicIds = new List<Guid>();
@@ -287,7 +355,7 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
                 if (options.Count < 2) throw AppException.BadRequest("A multiple-choice question needs at least two options.");
                 if (options.Count(o => o.IsCorrect) != 1)
                     throw AppException.BadRequest("A multiple-choice question needs exactly one correct option.");
-                foreach (var option in options) Input.Required(option.Text, "Option text", 2000);
+                QuizPoolService.ValidateOptions(options);
             }
             else
                 throw AppException.BadRequest("Quizzes are multiple-choice only for now. Written questions will return with the AI features.");
@@ -300,7 +368,10 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
         quiz.TopicId = request.TopicId;
         quiz.Title = Input.Required(request.Title, "Quiz title", 200);
         quiz.Instructions = Input.Optional(request.Instructions, 5000);
-        quiz.DueAt = Input.Utc(request.DueAt);
+        quiz.OpensAt = Input.Utc(request.OpensAt);
+        quiz.ClosesAt = Input.Utc(request.ClosesAt) ?? Input.Utc(request.DueAt);
+        quiz.DueAt = quiz.ClosesAt;
+        if (request.Status == AssessmentStatus.Published) quiz.PublishedAt ??= DateTime.UtcNow;
         quiz.DurationMinutes = request.DurationMinutes;
         quiz.Status = request.Status;
     }
@@ -381,7 +452,7 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
                         options.Where(o => o.QuestionId == question.Id)
                             .Select(o => new QuizOptionDto(o.Id, o.Text, o.IsCorrect, o.SortOrder)).ToList())).ToList()
                     : [],
-                quiz.CreatedAt, quiz.UpdatedAt);
+                quiz.CreatedAt, quiz.UpdatedAt, quiz.OpensAt, quiz.ClosesAt, quiz.PublishedAt);
         }).ToList();
     }
 
@@ -391,14 +462,17 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
         var course = await access.RequireCourseAsync(quiz.CourseId, ct);
         var student = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == attempt.StudentUserId, ct);
         var answers = await db.QuizAnswers.AsNoTracking().Where(a => a.AttemptId == attempt.Id)
-            .OrderBy(a => a.CreatedAt).ToListAsync(ct);
+            .OrderBy(a => a.SortOrder).ThenBy(a => a.CreatedAt).ToListAsync(ct);
         var questionIds = answers.Where(a => a.QuestionId.HasValue).Select(a => a.QuestionId!.Value).ToList();
         var options = await db.QuizOptions.AsNoTracking().Where(o => questionIds.Contains(o.QuestionId))
             .OrderBy(o => o.SortOrder).ToListAsync(ct);
         var topicIds = answers.Where(a => a.TopicId.HasValue).Select(a => a.TopicId!.Value).Distinct().ToList();
         var topics = await db.CourseTopics.AsNoTracking().Where(t => topicIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Name, ct);
-        var reveal = viewerIsOwner || attempt.Status != AttemptStatus.InProgress;
+        var windowClosed = !(quiz.ClosesAt ?? quiz.DueAt).HasValue ||
+            (quiz.ClosesAt ?? quiz.DueAt)!.Value <= DateTime.UtcNow;
+        var reveal = viewerIsOwner ||
+            (attempt.Status != AttemptStatus.InProgress && windowClosed);
 
         return new QuizAttemptDto(
             attempt.Id, quiz.Id, course.Id, course.Title, quiz.Title,
@@ -410,12 +484,34 @@ public class QuizService(AppDbContext db, EnrollmentService access, InboxService
                 answer.TopicId.HasValue ? topics.GetValueOrDefault(answer.TopicId.Value) : null,
                 answer.QuestionPrompt, answer.QuestionType, answer.Points,
                 reveal ? answer.Explanation : "",
-                options.Where(o => o.QuestionId == answer.QuestionId)
-                    .Select(o => new QuizOptionDto(o.Id, o.Text, reveal ? o.IsCorrect : null, o.SortOrder)).ToList(),
+                SnapshotOptions(answer, options, reveal),
                 answer.SelectedOptionId, answer.SelectedOptionText,
                 reveal ? answer.CorrectOptionText : null,
                 reveal ? answer.IsCorrect : null,
                 answer.TextAnswer, reveal ? answer.AwardedPoints : null,
                 reveal ? answer.TeacherNote : "")).ToList());
+    }
+
+    private record SnapshotOption(Guid Id, string Text, int SortOrder);
+
+    private static List<SnapshotOption> ParseSnapshot(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<SnapshotOption>>(json,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+        }
+        catch { return []; }
+    }
+
+    private static List<QuizOptionDto> SnapshotOptions(
+        QuizAnswer answer, List<QuizOption> liveOptions, bool reveal)
+    {
+        var snapshot = ParseSnapshot(answer.OptionsSnapshotJson);
+        if (snapshot.Count == 0)
+            return liveOptions.Where(o => o.QuestionId == answer.QuestionId)
+                .Select(o => new QuizOptionDto(o.Id, o.Text, reveal ? o.IsCorrect : null, o.SortOrder)).ToList();
+        return snapshot.OrderBy(o => o.SortOrder).Select(o => new QuizOptionDto(
+            o.Id, o.Text, reveal ? o.Id == answer.CorrectOptionId : null, o.SortOrder)).ToList();
     }
 }

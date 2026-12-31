@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using LearnSpace.Api.Modules.Catalog;
 
 namespace LearnSpace.Api.Modules.Content;
 
@@ -7,7 +8,8 @@ public record TopicRequest(
     [param: StringLength(1000)] string? Description = null,
     int SortOrder = 0);
 
-public record TopicDto(Guid Id, Guid CourseId, string Name, string Description, int SortOrder);
+public record TopicDto(Guid Id, Guid CourseId, string Name, string Description, int SortOrder,
+    Guid? ParentTopicId = null, int Level = 1, TopicStatus Status = TopicStatus.Approved, bool ProposedByAi = false);
 
 public record LectureRequest(
     [param: Required, StringLength(200)] string Title,
@@ -26,7 +28,10 @@ public record LectureResourceDto(
     string? ContentType,
     long? SizeBytes,
     int SortOrder,
-    string? DownloadUrl);
+    string? DownloadUrl,
+    ExtractionStatus ExtractionStatus = ExtractionStatus.None,
+    string? ExtractionError = null,
+    int ExtractedTextLength = 0);
 
 public record LectureQuizSummaryDto(Guid Id, string Title, DateTime? DueAt, int DurationMinutes, decimal TotalPoints);
 

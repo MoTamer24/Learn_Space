@@ -1138,6 +1138,16 @@ export function QuizPage() {
   useEffect(() => {
     if (!draftKey || !attempt || attempt.status !== 'InProgress') return;
     try { localStorage.setItem(draftKey, JSON.stringify(answers)); } catch { /* storage unavailable */ }
+    // Server autosave (debounced) so one attempt survives a disconnect/device switch.
+    const timer = setTimeout(() => {
+      const payload = asArray(attempt.answers).map((answer: Dto) => ({
+        questionId: answer.questionId,
+        selectedOptionId: answers[answer.id]?.selectedOptionId ?? null,
+        textAnswer: answers[answer.id]?.textAnswer ?? null,
+      }));
+      post(`/attempts/${attempt.id}/answers`, { answers: payload }).catch(() => { /* local draft still saved */ });
+    }, 800);
+    return () => clearTimeout(timer);
   }, [answers, draftKey, attempt]);
   useEffect(() => {
     if (!attempt || attempt.status !== 'InProgress') return;

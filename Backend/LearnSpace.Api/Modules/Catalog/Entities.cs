@@ -43,10 +43,18 @@ public class Course
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
+public enum TopicStatus { Approved, PendingApproval, Rejected }
+
 public class CourseTopic
 {
     public Guid Id { get; set; }
     public Guid CourseId { get; set; }
+    public Guid? ParentTopicId { get; set; }
+    /// 1 = teacher core topic, 2 = AI-proposed subtopic (needs approval).
+    /// Level 3 is a tag on the question only, never a topic row.
+    public int Level { get; set; } = 1;
+    public TopicStatus Status { get; set; } = TopicStatus.Approved;
+    public bool ProposedByAi { get; set; }
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
     public int SortOrder { get; set; }

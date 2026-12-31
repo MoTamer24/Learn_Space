@@ -229,3 +229,86 @@ def transcribe(req: TranscribeRequest):
     if not segments:
         raise HTTPException(502, "Transcription produced no segments.")
     return {"duration": duration, "language": LANGUAGE, "segments": segments}
+
+# ---- Question generation (teacher quiz pool) ----
+TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+FAKE_QUESTIONS = os.environ.get("FAKE_QUESTIONS", "").lower() in ("1", "true", "yes")
+
+class GenerateQuestionsRequest(BaseModel):
+    lectureTitle: str = ""
+    slideText: str = ""
+    objectives: str = ""
+    prompt: str = ""
+    count: int = 5
+    topics: list = []
+
+def fake_questions(req: GenerateQuestionsRequest):
+    sentences = [s.strip() for s in re.split(r"[.\n؟]", req.slideText) if len(s.strip()) > 25]
+    if not sentences:
+        sentences = [req.objectives or req.lectureTitle or "the lecture objectives"]
+    questions = []
+    for i, sentence in enumerate(sentences[:req.count]):
+        questions.append({
+            "prompt": f"[Fake draft] Which statement is correct about: {sentence[:140]}?",
+            "options": [
+                {"text": sentence[:200], "isCorrect": True},
+                {"text": "The opposite of what the slides state.", "isCorrect": False},
+                {"text": "This topic was not covered in the lecture.", "isCorrect": False},
+                {"text": "It only applies outside this course.", "isCorrect": False},
+            ],
+            "explanation": "Fake mode placeholder — no real model was called.",
+            "sourceReference": f'Slides: "{sentence[:120]}"',
+            "topic": req.topics[0] if req.topics else "",
+            "subtopic": "", "detailTag": "fake-draft",
+            "difficulty": "Easy" if i % 3 == 0 else "Medium",
+        })
+    return questions
+
+@app.post("/generate-questions")
+def generate_questions(req: GenerateQuestionsRequest):
+    """Draft MCQ questions from stored slide text + objectives.
+    Fake mode (FAKE_QUESTIONS=true or no GEMINI_API_KEY) is clearly labeled
+    in the response so the UI can mark drafts as placeholders."""
+    if FAKE_QUESTIONS or not os.environ.get("GEMINI_API_KEY"):
+        return {"fake": True, "provider": "fake", "model": None,
+                "questions": fake_questions(req)}
+    try:
+        from google import genai
+    except ImportError:
+        raise HTTPException(503, "google-genai is not installed on the AI service.")
+    instruction = (
+        "You write multiple-choice exam questions for a teacher to review. "
+        f"Write exactly {req.count} questions ONLY from the slide text and objectives below. "
+        "Each question: 4 options, exactly one correct, never use 'all of the above' or "
+        "'none of the above'. Include explanation, sourceReference quoting the slide part used, "
+        "topic (choose from the given core topics when possible), subtopic (a specific sub-area), "
+        "detailTag (short detail label), difficulty (Easy/Medium/Hard). "
+        f"Core topics: {', '.join(req.topics) or 'none given'}. "
+        f"Teacher prompt: {req.prompt or 'none'}. "
+        "Reply with JSON only: {\"questions\":[{\"prompt\":...,\"options\":[{\"text\":...,\"isCorrect\":bool}],"
+        "\"explanation\":...,\"sourceReference\":...,\"topic\":...,\"subtopic\":...,\"detailTag\":...,\"difficulty\":...}]}\n\n"
+        f"Lecture: {req.lectureTitle}\nObjectives: {req.objectives}\n\nSlide text:\n{req.slideText[:60000]}"
+    )
+    client = genai.Client()
+    last_exc = None
+    for attempt, delay in enumerate([0, 5, 10, 20, 40]):  # free-tier backoff
+        if delay:
+            log.warning("Gemini questions attempt %d failed (%s); retrying in %ds",
+                        attempt, type(last_exc).__name__, delay)
+            time.sleep(delay)
+        try:
+            response = client.models.generate_content(model=TEXT_MODEL, contents=instruction)
+            text = (response.text or "").strip()
+            text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
+            data = json.loads(text)
+            questions = data.get("questions") or []
+            if questions:
+                return {"fake": False, "provider": "gemini", "model": TEXT_MODEL,
+                        "questions": questions}
+            raise ValueError("empty questions")
+        except Exception as exc:
+            last_exc = exc
+            if not any(code in str(exc) for code in ("429", "500", "502", "503", "504")) \
+               and type(exc).__name__ not in ("InternalServerError", "ResourceExhausted"):
+                break
+    raise HTTPException(502, f"Question generation failed: {type(last_exc).__name__}")

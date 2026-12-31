@@ -272,11 +272,117 @@ namespace LearnSpace.Api.Data.Migrations
                     b.ToTable("ConversationMessages");
                 });
 
+            modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.PoolOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("PoolQuestionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PoolQuestionId");
+
+                    b.ToTable("PoolOptions");
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.PoolQuestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DetailTag")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Explanation")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
+
+                    b.Property<bool>("IsFake")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("LectureId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Points")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceReference")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("SubtopicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TopicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LectureId");
+
+                    b.HasIndex("SubtopicId");
+
+                    b.HasIndex("TopicId");
+
+                    b.HasIndex("CourseId", "Status");
+
+                    b.ToTable("PoolQuestions");
+                });
+
             modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.Quiz", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClosesAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("CourseId")
                         .HasColumnType("uuid");
@@ -297,6 +403,12 @@ namespace LearnSpace.Api.Data.Migrations
 
                     b.Property<Guid?>("LectureId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("OpensAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -337,6 +449,9 @@ namespace LearnSpace.Api.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)");
 
+                    b.Property<Guid?>("CorrectOptionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("CorrectOptionText")
                         .HasColumnType("text");
 
@@ -349,6 +464,10 @@ namespace LearnSpace.Api.Data.Migrations
 
                     b.Property<bool?>("IsCorrect")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("OptionsSnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<decimal>("Points")
                         .HasPrecision(10, 2)
@@ -371,6 +490,9 @@ namespace LearnSpace.Api.Data.Migrations
 
                     b.Property<string>("SelectedOptionText")
                         .HasColumnType("text");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
 
                     b.Property<string>("TeacherNote")
                         .IsRequired()
@@ -488,6 +610,14 @@ namespace LearnSpace.Api.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DetailTag")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("Explanation")
                         .IsRequired()
                         .HasMaxLength(5000)
@@ -496,6 +626,9 @@ namespace LearnSpace.Api.Data.Migrations
                     b.Property<decimal>("Points")
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)");
+
+                    b.Property<Guid?>("PoolItemId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Prompt")
                         .IsRequired()
@@ -512,9 +645,16 @@ namespace LearnSpace.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("SourceReference")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("SubtopicId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("TopicId")
                         .HasColumnType("uuid");
@@ -680,18 +820,33 @@ namespace LearnSpace.Api.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<Guid?>("ParentTopicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ProposedByAi")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ParentTopicId");
 
                     b.HasIndex("CourseId", "Name")
                         .IsUnique();
@@ -960,6 +1115,19 @@ namespace LearnSpace.Api.Data.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ExtractedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExtractedText")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExtractionError")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExtractionStatus")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<string>("FileName")
                         .HasColumnType("text");
@@ -1584,6 +1752,39 @@ namespace LearnSpace.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.PoolOption", b =>
+                {
+                    b.HasOne("LearnSpace.Api.Modules.Assessments.PoolQuestion", null)
+                        .WithMany()
+                        .HasForeignKey("PoolQuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.PoolQuestion", b =>
+                {
+                    b.HasOne("LearnSpace.Api.Modules.Catalog.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("LearnSpace.Api.Modules.Content.Lecture", null)
+                        .WithMany()
+                        .HasForeignKey("LectureId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("LearnSpace.Api.Modules.Catalog.CourseTopic", null)
+                        .WithMany()
+                        .HasForeignKey("SubtopicId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("LearnSpace.Api.Modules.Catalog.CourseTopic", null)
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("LearnSpace.Api.Modules.Assessments.Quiz", b =>
                 {
                     b.HasOne("LearnSpace.Api.Modules.Catalog.Course", null)
@@ -1708,6 +1909,11 @@ namespace LearnSpace.Api.Data.Migrations
                         .HasForeignKey("CourseId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("LearnSpace.Api.Modules.Catalog.CourseTopic", null)
+                        .WithMany()
+                        .HasForeignKey("ParentTopicId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("LearnSpace.Api.Modules.Catalog.SubjectLevel", b =>

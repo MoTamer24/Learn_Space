@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LearnSpace.Api.Modules.Assessments;
 
 [ApiController, Route("api"), Authorize]
-public class AssessmentsController(QuizService quizzes, AssignmentService assignments, TeacherWorkspaceService workspace, InboxService inbox, ChatService chat, PasswordConfirmationService passwordConfirmation) : ControllerBase
+public class AssessmentsController(QuizService quizzes, QuizPoolService pool, AssignmentService assignments, TeacherWorkspaceService workspace, InboxService inbox, ChatService chat, PasswordConfirmationService passwordConfirmation) : ControllerBase
 {
     [HttpGet("courses/{courseId:guid}/quizzes")]
     public Task<List<QuizDto>> CourseQuizzes(Guid courseId, CancellationToken ct)
@@ -45,6 +45,71 @@ public class AssessmentsController(QuizService quizzes, AssignmentService assign
     [HttpGet("attempts/{attemptId:guid}")]
     public Task<QuizAttemptDto> Attempt(Guid attemptId, CancellationToken ct)
         => quizzes.GetAttemptAsync(User.GetUserId(), attemptId, ct);
+
+    [HttpPost("attempts/{attemptId:guid}/answers"), Authorize(Roles = AppRoles.Student)]
+    public Task<QuizAttemptDto> SaveAnswers(Guid attemptId, SaveAnswersRequest request, CancellationToken ct)
+        => quizzes.SaveAnswersAsync(User.GetUserId(), attemptId, request, ct);
+
+    [HttpPost("quizzes/{quizId:guid}/publish"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<QuizDto> PublishQuiz(Guid quizId, CancellationToken ct)
+        => quizzes.PublishAsync(User.GetUserId(), quizId, ct);
+
+    [HttpGet("courses/{courseId:guid}/pool/summary"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<PoolSummaryDto> PoolSummary(Guid courseId, CancellationToken ct)
+        => pool.SummaryAsync(User.GetUserId(), courseId, ct);
+
+    [HttpGet("courses/{courseId:guid}/pool"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<List<PoolQuestionDto>> Pool(Guid courseId, [FromQuery] QuestionStatus? status, CancellationToken ct)
+        => pool.ListAsync(User.GetUserId(), courseId, status, ct);
+
+    [HttpPost("courses/{courseId:guid}/pool/generate"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<GeneratePoolResultDto> GeneratePool(Guid courseId, GeneratePoolRequest request, CancellationToken ct)
+        => pool.GenerateAsync(User.GetUserId(), courseId, request, ct);
+
+    [HttpPost("courses/{courseId:guid}/pool/manual"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<PoolQuestionDto> ManualPool(Guid courseId, PoolQuestionRequest request, CancellationToken ct)
+        => pool.CreateManualAsync(User.GetUserId(), courseId, request, ct);
+
+    [HttpPut("pool/{poolId:guid}"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<PoolQuestionDto> UpdatePool(Guid poolId, PoolQuestionRequest request, CancellationToken ct)
+        => pool.UpdateAsync(User.GetUserId(), poolId, request, ct);
+
+    [HttpPost("pool/{poolId:guid}/approve"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<PoolQuestionDto> ApprovePool(Guid poolId, CancellationToken ct)
+        => pool.SetStatusAsync(User.GetUserId(), poolId, QuestionStatus.Approved, ct);
+
+    [HttpPost("pool/{poolId:guid}/reject"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<PoolQuestionDto> RejectPool(Guid poolId, CancellationToken ct)
+        => pool.SetStatusAsync(User.GetUserId(), poolId, QuestionStatus.Rejected, ct);
+
+    [HttpGet("courses/{courseId:guid}/subtopic-proposals"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<List<SubtopicProposalDto>> SubtopicProposals(Guid courseId, CancellationToken ct)
+        => pool.SubtopicProposalsAsync(User.GetUserId(), courseId, ct);
+
+    [HttpPost("courses/{courseId:guid}/topics/{topicId:guid}/subtopics"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<LearnSpace.Api.Modules.Content.TopicDto> CreateSubtopic(
+        Guid courseId, Guid topicId, CreateSubtopicRequest request, CancellationToken ct)
+        => pool.CreateSubtopicAsync(User.GetUserId(), courseId, topicId, request, ct);
+
+    [HttpPost("topics/{topicId:guid}/approve-subtopic"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<LearnSpace.Api.Modules.Content.TopicDto> ApproveSubtopic(
+        Guid topicId, ApproveSubtopicRequest request, CancellationToken ct)
+        => pool.ApproveSubtopicAsync(User.GetUserId(), topicId, request, ct);
+
+    [HttpPost("topics/{topicId:guid}/reject-subtopic"), Authorize(Roles = AppRoles.Teacher)]
+    public async Task<IActionResult> RejectSubtopic(Guid topicId, CancellationToken ct)
+    {
+        await pool.RejectSubtopicAsync(User.GetUserId(), topicId, ct);
+        return NoContent();
+    }
+
+    [HttpPost("courses/{courseId:guid}/quiz-builder/preview"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<QuizBuilderPreviewDto> BuilderPreview(Guid courseId, QuizBuilderPreviewRequest request, CancellationToken ct)
+        => pool.PreviewAsync(User.GetUserId(), courseId, request, ct);
+
+    [HttpPost("courses/{courseId:guid}/quiz-builder/create"), Authorize(Roles = AppRoles.Teacher)]
+    public Task<QuizDto> BuilderCreate(Guid courseId, QuizBuilderCreateRequest request, CancellationToken ct)
+        => pool.CreateFromPoolAsync(User.GetUserId(), courseId, request, quizzes, ct);
 
     [HttpPost("attempts/{attemptId:guid}/submit"), Authorize(Roles = AppRoles.Student)]
     public Task<QuizAttemptDto> SubmitAttempt(Guid attemptId, SubmitAttemptRequest request, CancellationToken ct)

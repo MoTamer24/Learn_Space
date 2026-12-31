@@ -18,6 +18,7 @@ import {
   TodoPage,
 } from './pages/Student';
 import { ChatListPage, ChatPage } from './pages/Messages';
+import { QuizPoolPage } from './pages/QuizPool';
 import { AssignmentFormPage, CourseFormPage, GradingPage, LectureFormPage, LectureManagePage, ManageCoursePage, QuizBuilderPage, StudentsPage, TeacherCoursesPage, TeacherDashboard } from './pages/Teacher';
 import {
   TeacherAssignmentDetailPage,
@@ -88,6 +89,7 @@ export default function App() {
             <Route path="/teacher/courses/:id/manage" element={teacher(<ManageCoursePage />)} />
             <Route path="/teacher/courses/:id/students" element={teacher(<StudentsPage />)} />
             <Route path="/teacher/courses/:courseId/quizzes/new" element={teacher(<QuizBuilderPage />)} />
+            <Route path="/teacher/courses/:courseId/quiz-pool" element={teacher(<QuizPoolPage />)} />
             <Route path="/teacher/courses/:courseId/assignments/new" element={teacher(<AssignmentFormPage />)} />
             <Route path="/teacher/courses/:courseId/assignments/:assignmentId/edit" element={teacher(<AssignmentFormPage />)} />
             <Route path="/teacher/courses/:courseId/lectures/new" element={teacher(<LectureFormPage />)} />

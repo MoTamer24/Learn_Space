@@ -146,6 +146,7 @@ builder.Services.AddSingleton<VideoUrlSigner>();
 builder.Services.AddHttpClient("ai-transcription");
 builder.Services.AddHostedService<TranscriptionWorker>();
 builder.Services.AddScoped<QuizService>();
+builder.Services.AddScoped<QuizPoolService>();
 builder.Services.AddScoped<AssignmentService>();
 builder.Services.AddScoped<LearningService>();
 builder.Services.AddScoped<TeacherWorkspaceService>();

@@ -3,7 +3,8 @@ namespace LearnSpace.Api.Modules.Assessments;
 public enum AssessmentStatus { Draft, Published }
 public enum QuestionType { MultipleChoice, Written }
 public enum QuestionSource { Manual, Ai }
-public enum QuestionStatus { Draft, Approved, Published }
+public enum QuestionStatus { Draft, Approved, Published, Rejected }
+public enum QuestionDifficulty { Easy, Medium, Hard }
 public enum AttemptStatus { InProgress, Submitted, PendingGrading, Graded }
 public enum SubmissionStatus { Submitted, Graded }
 
@@ -17,6 +18,10 @@ public class Quiz
     public string Instructions { get; set; } = "";
     public AssessmentStatus Status { get; set; } = AssessmentStatus.Draft;
     public DateTime? DueAt { get; set; }
+    /// Official-quiz window. DueAt is kept in sync with ClosesAt for old clients.
+    public DateTime? OpensAt { get; set; }
+    public DateTime? ClosesAt { get; set; }
+    public DateTime? PublishedAt { get; set; }
     public int DurationMinutes { get; set; } = 30;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -34,6 +39,12 @@ public class QuizQuestion
     public int SortOrder { get; set; }
     public QuestionSource Source { get; set; } = QuestionSource.Manual;
     public QuestionStatus Status { get; set; } = QuestionStatus.Approved;
+    public Guid? PoolItemId { get; set; }
+    public Guid? SubtopicId { get; set; }
+    public QuestionDifficulty Difficulty { get; set; } = QuestionDifficulty.Medium;
+    public string SourceReference { get; set; } = "";
+    /// Level-3 detail tag, lives on the question only.
+    public string DetailTag { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
@@ -74,6 +85,10 @@ public class QuizAnswer
     public QuestionType QuestionType { get; set; }
     public decimal Points { get; set; }
     public string Explanation { get; set; } = "";
+    public int SortOrder { get; set; }
+    /// Frozen shuffled options for this student: [{id,text,sortOrder}].
+    public string OptionsSnapshotJson { get; set; } = "[]";
+    public Guid? CorrectOptionId { get; set; }
     public Guid? SelectedOptionId { get; set; }
     public string? SelectedOptionText { get; set; }
     public string? CorrectOptionText { get; set; }
@@ -182,4 +197,36 @@ public class AssignmentAttachment
     public long SizeBytes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// Approved question pool item. Draft = awaiting teacher review; only
+/// Approved items may enter a graded quiz (hard rule from the design).
+public class PoolQuestion
+{
+    public Guid Id { get; set; }
+    public Guid CourseId { get; set; }
+    public Guid? LectureId { get; set; }
+    public Guid? TopicId { get; set; }
+    public Guid? SubtopicId { get; set; }
+    public string Prompt { get; set; } = "";
+    public decimal Points { get; set; } = 1;
+    public string Explanation { get; set; } = "";
+    public string SourceReference { get; set; } = "";
+    public string DetailTag { get; set; } = "";
+    public QuestionDifficulty Difficulty { get; set; } = QuestionDifficulty.Medium;
+    public QuestionSource Source { get; set; } = QuestionSource.Ai;
+    public QuestionStatus Status { get; set; } = QuestionStatus.Draft;
+    /// True when generated in fake mode (no real model call) — labeled in UI.
+    public bool IsFake { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class PoolOption
+{
+    public Guid Id { get; set; }
+    public Guid PoolQuestionId { get; set; }
+    public string Text { get; set; } = "";
+    public bool IsCorrect { get; set; }
+    public int SortOrder { get; set; }
 }

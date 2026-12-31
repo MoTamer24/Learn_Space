@@ -6,6 +6,7 @@ public enum LectureStatus { Draft, Published }
 /// Transcribed = segments saved, Failed = see TranscriptionError (manual retry).
 public enum LectureVideoStatus { None, Uploaded, Transcribing, Transcribed, Failed }
 public enum LectureResourceType { File, Link }
+public enum ExtractionStatus { None, Extracted, Unsupported, Failed }
 
 public class Lecture
 {
@@ -41,6 +42,11 @@ public class LectureResource
     public string? ContentType { get; set; }
     public long? SizeBytes { get; set; }
     public int SortOrder { get; set; }
+    /// Slide/material text extracted once at upload; question generation reads this.
+    public string? ExtractedText { get; set; }
+    public ExtractionStatus ExtractionStatus { get; set; } = ExtractionStatus.None;
+    public string? ExtractionError { get; set; }
+    public DateTime? ExtractedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

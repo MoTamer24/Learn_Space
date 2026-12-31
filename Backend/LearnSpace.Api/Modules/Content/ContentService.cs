@@ -20,7 +20,7 @@ public class ContentService(
         await access.RequireCanViewAsync(userId, courseId, ct);
         return await db.CourseTopics.AsNoTracking().Where(t => t.CourseId == courseId)
             .OrderBy(t => t.SortOrder).ThenBy(t => t.Name)
-            .Select(t => new TopicDto(t.Id, t.CourseId, t.Name, t.Description, t.SortOrder)).ToListAsync(ct);
+            .Select(t => new TopicDto(t.Id, t.CourseId, t.Name, t.Description, t.SortOrder, t.ParentTopicId, t.Level, t.Status, t.ProposedByAi)).ToListAsync(ct);
     }
 
     public async Task<TopicDto> CreateTopicAsync(Guid teacherId, Guid courseId, TopicRequest request, CancellationToken ct = default)
@@ -180,7 +180,11 @@ public class ContentService(
         await access.RequireOwnerAsync(teacherId, courseId, ct);
         await RequireLectureAsync(courseId, lectureId, ct);
         await using var stream = file.OpenReadStream();
-        var key = await storage.SaveAsync(stream, file.FileName, ct);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, ct);
+        var fileBytes = buffer.ToArray();
+        var extraction = TextExtractor.Extract(fileBytes, file.FileName);
+        var key = await storage.SaveAsync(new MemoryStream(fileBytes), file.FileName, ct);
         var resource = new LectureResource
         {
             LectureId = lectureId,
@@ -190,7 +194,12 @@ public class ContentService(
             FileName = UploadValidator.CleanFileName(file.FileName),
             ContentType = UploadValidator.ContentTypeFor(file.FileName),
             SizeBytes = file.Length,
-            SortOrder = sortOrder
+            SortOrder = sortOrder,
+            ExtractedText = extraction.Text,
+            ExtractionStatus = !extraction.Supported ? ExtractionStatus.Unsupported
+                : extraction.Text is not null ? ExtractionStatus.Extracted : ExtractionStatus.Failed,
+            ExtractionError = extraction.Error,
+            ExtractedAt = extraction.Text is not null ? DateTime.UtcNow : null
         };
         try
         {
@@ -309,12 +318,15 @@ public class ContentService(
     }
 
     private static TopicDto ToDto(CourseTopic topic)
-        => new(topic.Id, topic.CourseId, topic.Name, topic.Description, topic.SortOrder);
+        => new(topic.Id, topic.CourseId, topic.Name, topic.Description, topic.SortOrder,
+            topic.ParentTopicId, topic.Level, topic.Status, topic.ProposedByAi);
 
     private static LectureResourceDto ToDto(Guid courseId, LectureResource resource)
         => new(resource.Id, resource.LectureId, resource.Title, resource.Type, resource.Url,
             resource.FileName, resource.ContentType, resource.SizeBytes, resource.SortOrder,
             resource.Type == LectureResourceType.File
                 ? $"/api/courses/{courseId}/lectures/{resource.LectureId}/resources/{resource.Id}/download"
-                : null);
+                : null,
+            resource.ExtractionStatus, resource.ExtractionError,
+            resource.ExtractedText?.Length ?? 0);
 }

@@ -24,7 +24,9 @@ public record QuizRequest(
     DateTime? DueAt = null,
     [param: Range(1, 1440)] int DurationMinutes = 30,
     AssessmentStatus Status = AssessmentStatus.Draft,
-    List<QuizQuestionRequest>? Questions = null);
+    List<QuizQuestionRequest>? Questions = null,
+    DateTime? OpensAt = null,
+    DateTime? ClosesAt = null);
 
 public record QuizOptionDto(Guid Id, string Text, bool? IsCorrect, int SortOrder);
 
@@ -68,7 +70,10 @@ public record QuizDto(
     AttemptSummaryDto? MyAttempt,
     List<QuizQuestionDto> Questions,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    DateTime? OpensAt = null,
+    DateTime? ClosesAt = null,
+    DateTime? PublishedAt = null);
 
 public record SubmitAnswerRequest(
     Guid QuestionId,
