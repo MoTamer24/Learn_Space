@@ -37,6 +37,9 @@ public static class TextExtractor
 
     private static ExtractionResult Ok(string text)
     {
+        // PostgreSQL text cannot contain NUL (0x00) or most control chars;
+        // PDF literal extraction regularly produces them. Strip before save.
+        text = Regex.Replace(text, "[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]", " ");
         text = Regex.Replace(text, @"[ \t]+", " ").Trim();
         if (text.Length > MaxChars) text = text[..MaxChars];
         return text.Length == 0
